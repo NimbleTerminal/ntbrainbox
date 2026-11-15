@@ -194,17 +194,58 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
 - **Not yet observed** in a recording: the CLI withdrawing a permission request. The handling
   is written from the SDK source.
 
-## B9. Constraints the confinement work must respect
+## B9. Confinement: what `ntconfine` can do now, and what it cannot
 
-Recorded now so the next phase does not rediscover them:
+**Decision** (Evan, 2026-11-15): `ntconfine` should permit network access, highly controlled.
 
-- `ntconfine` today denies all network (including Unix sockets) and the terminal, and its
-  `Policy` has only read, write and exec path lists plus rlimits. The spec's network modes
-  and pty allowance are perimeter changes to a library whose promise is that workers cannot
-  open sockets. They need their own review in `ntconfine`.
-- Split-box with an offline runner appears to fit `ntconfine` as it is. Not yet tested.
-- A full-box worker with a scratch home cannot use a subscription login, and a
-  credential-injecting proxy must not be used for one (`pkg/brainbox/drivers/claude/NOTES.md` 2.5).
+What was built in `ntconfine`, on its branch `agent-egress` (not merged, not released):
+
+- **`Policy.ProxySocket`**: one Unix stream socket, owned and served by the host, is the
+  worker's only way out. Everything else about the network stays denied. An allowlist and
+  any API key live in the host process behind that socket; the worker never holds a key.
+- This is the spec's `NetworkHostProxy` mode. `NetworkOffline` is `ntconfine`'s default and
+  needs nothing.
+- Verified on macOS against the real sandbox. On Linux the seccomp part is verified in a
+  simulator; **the Landlock part has not been run on a Linux kernel** (no Linux was
+  available where it was written). `task test-sandbox-linux` in `ntconfine` must pass on a
+  kernel with Landlock ABI 9 (Linux 7.1) first.
+
+What research and experiments established (sources in `ntconfine/SECURITY.md` section 5
+and the session that wrote it):
+
+- **Linux can pin one Unix socket path exactly, but only from Linux 7.1** (Landlock ABI 9).
+  On older kernels a policy with a proxy socket is refused, not weakened.
+- **Linux cannot pin a TCP destination.** Landlock's TCP rules name a port, not an address,
+  and seccomp cannot read a socket address. So the spec's `NetworkAllowlist` (egress to
+  named hosts) cannot be enforced by the sandbox on Linux; it has to be the proxy's job.
+- **A harness that insists on its own TCP connection to an `HTTPS_PROXY`** (Node, Python,
+  `git`, `curl`) is not served by a Unix socket alone. macOS can pin a loopback port; Linux
+  needs a network namespace with a relay inside it, which is what other agent sandboxes do
+  and which depends on unprivileged user namespaces being available. **Not built.**
+- **An already-connected socket passed as an inherited descriptor needs no network rule at
+  all** and `ntconfine` already supports it (`HelperConfig.ExtraFiles`). For workers this
+  repository writes itself (the Fantasy driver, the tool runner) that is the tightest
+  option.
+
+Which driver fits which mode, as a result:
+
+| | Offline | Proxy socket | Needs its own TCP |
+|---|---|---|---|
+| `drivers/fantasy` (model traffic through a Go HTTP client that can dial a Unix socket) | with a local model | **yes** | no |
+| Split-box tool runner | **yes** | not needed | no |
+| `drivers/claude` full-box | no | no | yes, and see below |
+
+Constraints that remain:
+
+- A full-box worker with a scratch home cannot use a Claude subscription login, and a
+  credential-injecting proxy must not be used for one (`pkg/brainbox/drivers/claude/NOTES.md`
+  2.5). Full-box Claude Code is for API-key use, once the TCP relay exists.
+- **`ntconfine`'s own threat model puts "running untrusted or adversarial binaries" out of
+  scope**: it confines trusted programs that may be subverted by hostile input. An agent
+  that can run arbitrary shell commands is closer to an adversarial program. The sandbox
+  bounds files and network; it does not make hostile code safe against a kernel bug. The
+  approval and budget controls in this repository still matter inside a box.
+- The pseudo-terminal allowance in the spec has not been looked at.
 
 ## B11. Metering, budgets and the audit log
 
