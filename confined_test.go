@@ -155,8 +155,8 @@ type boxFixture struct {
 func newBoxFixture(t *testing.T) *boxFixture {
 	t.Helper()
 	if !ntconfine.Available() {
-		if os.Getenv("NTCONFINE_REQUIRE_SANDBOX") == "1" {
-			t.Fatal("OS enforcement unavailable here (NTCONFINE_REQUIRE_SANDBOX=1)")
+		if os.Getenv("NT_REQUIRE_SANDBOX") == "1" {
+			t.Fatal("OS enforcement unavailable here (NT_REQUIRE_SANDBOX=1)")
 		}
 		t.Skip("OS sandbox enforcement is unavailable here")
 	}
