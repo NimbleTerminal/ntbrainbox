@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Ex
 A Go library that runs an AI agent harness as a worker and gives the host one way to talk to
 it, whichever harness it is and wherever it runs.
 
-**Status: early and private; not for use yet.** The protocol, the session, host
-tools and one driver work unconfined. Confinement on `ntconfine` is not built yet. See
-`DECISIONS.md` B1 for the exact state.
+**Status: early and private; not for use yet.** The protocol, the session, host tools and
+two drivers work unconfined. Confinement works on macOS and is not yet verified on Linux.
+See `DECISIONS.md` B1 for the exact state.
 
 | Module | License | What it provides |
 |---|---|---|
-| [`nimbleterminal.dev/ntbrainbox`](.) | Dual (`AGPL-3.0-only` with Linking Exception, or Commercial) | Confinement on `ntconfine`: policy builder, confined launcher, sandboxed tool runner. Not built yet. |
+| [`nimbleterminal.dev/ntbrainbox`](.) | Dual (`AGPL-3.0-only` with Linking Exception, or Commercial) | Confinement on `ntconfine`: `Confined`, a launcher that boxes a worker, and `ServeProxy`, the host-owned proxy that is a boxed worker's only way out |
 | [`nimbleterminal.dev/ntbrainbox/pkg/brainbox`](./pkg/brainbox) | [MIT](./pkg/brainbox/LICENSE) | The frame protocol, `Session`, host tools, the worker framework, drivers, and an unconfined launcher |
 
 ```go
@@ -55,6 +55,28 @@ Cost control and auditing, for any driver:
 - `Session.Stats()` reports turns, tokens, cost, tool calls and approvals so far.
 - `NewAuditLog` records what the agent did as tamper-evident JSON lines.
 
+Running a worker in a box (root module):
+
+```go
+proxy, _ := ntbrainbox.ServeProxy(map[string]ntbrainbox.Upstream{
+    "models": {URL: "https://api.example.com/v1", Headers: map[string]string{"Authorization": "Bearer " + key}},
+})
+defer proxy.Close()
+
+s, err := brainbox.Start(ctx, brainbox.Config{
+    Launcher: ntbrainbox.Confined(ntbrainbox.BoxOptions{
+        WorkerPath:  "/opt/app/ntbrainbox-fantasy-worker",
+        WorkerArgs:  []string{"-model", "some-model", "-proxy-socket", proxy.Path()},
+        Workspace:   "/work/project",
+        ProxySocket: proxy.Path(), // omit for a box with no network at all
+    }),
+    Tools: tools,
+})
+```
+
+The worker can read and write the workspace and a private scratch directory, reach the
+named upstream through the proxy, and nothing else. The API key stays in the host.
+
 How access is decided:
 
 - A host tool marked read-only runs without asking. Every other host tool call needs approval.
@@ -64,7 +86,10 @@ How access is decided:
 - External MCP servers are granted by name, never inherited from the user's setup.
 - A turn can be narrowed to a subset of the host tools, where the driver supports it.
 - `Direct` runs with no sandbox: the harness has the user's own rights, so the tools it is
-  given are the whole of the protection.
+  given are the whole of the protection. `Confined` adds the OS sandbox.
+
+Building the root module needs `ntconfine` checked out beside this repository on its
+`agent-egress` branch (`DECISIONS.md` B2). The MIT module does not.
 
 ## License
 

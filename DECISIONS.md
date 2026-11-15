@@ -20,8 +20,7 @@ Evan's decisions of 2026-11-15, which the rest follows from:
 
 ## B1. What is built and what is not
 
-Everything built so far is in the MIT sub-module `pkg/brainbox` (B2). Paths below are
-relative to it.
+Unless a row says "root module", paths are relative to the MIT sub-module `pkg/brainbox` (B2).
 
 | Spec item | State |
 |---|---|
@@ -34,10 +33,14 @@ relative to it.
 | Access grants, granted MCP servers, per-turn tool narrowing | **Done**: `wire`, `box.go` (B12) |
 | Totals, budgets, audit log | **Done**: `meter.go`, `audit.go` (B11) |
 | Unconfined launcher | **Done**: `Direct` |
-| `ntconfine` policy builder (`policy.go`) | **Not started**; belongs in the root module |
-| Confined launcher (worker process on fd 3) | **Not started**; root module |
+| `ntconfine` policy builder | **Done, basic**: root module `policy.go` (`BoxOptions`): workspace, read-only workspace, scratch home, extra read and exec paths, proxy socket, limits. No toolchain presets yet |
+| Confined launcher (worker process on fd 3) | **Done**: root module `Confined`. Verified on macOS against the real sandbox; not run on Linux |
+| Host proxy with credential injection (`NetworkHostProxy`) | **Done**: root module `ServeProxy` |
+| A boxed agent | **Done**: `drivers/fantasy/cmd/ntbrainbox-fantasy-worker`, run end to end in the macOS sandbox against a fake model API behind the proxy |
 | `cmd/ntbrainbox-runner` (split-box tool runner) | **Not started**; root module |
-| `ntconfine` network modes and pty allowance | **Not started**; changes belong in `ntconfine` |
+| Loopback-TCP relay for harnesses that need `HTTPS_PROXY` | **Not started** (B9) |
+| `ntconfine` proxy socket | **Done on `ntconfine`'s `agent-egress` branch**, unmerged; Linux half not run on a kernel (B9) |
+| `ntconfine` pty allowance | **Not started** |
 | `drivers/antigravity` | **Not started** |
 
 Everything marked done is exercised by tests under `-race`. The Claude Code driver is also
@@ -80,8 +83,13 @@ checked against the real CLI by an opt-in test (`task live`).
 - `go.work` joins the two modules. Tasks run with `GOWORK=off` and visit each module.
 - **Release order**, when the time comes, as in `ntmediabox`: tag `pkg/brainbox/vX.Y.Z` first,
   then point the root `go.mod` at it, then tag the root.
-- **Not done**: the `CheckCommercialLicense` honor-gate. The neighbors' version lives in
-  `ntconfine`'s root module, so it arrives with the confined launcher, in the root module.
+- **The root module now imports `ntconfine`**, which is under the same dual license. Its
+  `go.mod` replaces `ntconfine` and `ntconfine/pkg/confine` with the sibling checkout,
+  because `Policy.ProxySocket` is only on `ntconfine`'s `agent-egress` branch. **To build the
+  root module, `ntconfine` must be checked out beside this repository on that branch.** The
+  MIT module builds without it.
+- **Not done**: the `CheckCommercialLicense` honor-gate. `ntconfine` has it; `Confined` does
+  not call it yet.
 - The repository stays private and untagged until Evan decides.
 
 ## B3. NDJSON, not Protobuf
@@ -165,6 +173,16 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
 - It builds against `charm.land/fantasy v0.45.2`, which needs Go 1.27. The neomantra fork's
   DS4 and Kronk providers work with it by passing their model in; the driver has no
   dependency on the fork.
+- **ds4go** (`github.com/NimbleMarkets/ds4go`, a Go wrapper that loads the `ds4` local
+  inference engine at run time) is the natural next driver (Evan, 2026-11-15). Two routes:
+  - Through this driver, today: the fork's `providers/ds4` gives a `fantasy.LanguageModel`
+    backed by ds4go. No new driver code; the agent loop stays Fantasy's.
+  - As its own `drivers/ds4`, if ds4's own session and tool-calling behaviour should be used
+    directly instead of Fantasy's loop. Not started.
+  - **Open question for a box**: a local model needs no network, which suits the offline
+    box. But ds4 loads a shared library and uses the GPU. On macOS, `ntconfine` denies the
+    Mach services Metal needs, so GPU inference inside the sandbox is likely to fail; the
+    split-box shape (model on the host, tools in the box) avoids the question. Untested.
 
 ## B8. The Claude Code driver
 
@@ -226,6 +244,27 @@ and the session that wrote it):
   all** and `ntconfine` already supports it (`HelperConfig.ExtraFiles`). For workers this
   repository writes itself (the Fantasy driver, the tool runner) that is the tightest
   option.
+
+What was then built here, in the root module:
+
+- **`Confined(BoxOptions)`**, a launcher that starts a worker under `ntconfine` with its
+  frame stream on fd 3. Each launch gets a scratch directory that is the worker's home and
+  temporary directory and is removed afterwards; the launcher tells the session these paths
+  so the driver and the sandbox cannot disagree. It never runs a worker unconfined: if the
+  box cannot be enforced, the launch fails.
+- **`ServeProxy(upstreams)`**, the host end of the proxy socket. A worker picks an upstream
+  by the host name in its URL; any other name is refused. Configured headers are set on the
+  host side and the worker's own `Authorization`, cookie and API-key headers are dropped, so
+  a key never enters the box. This is the allowlist: the set of upstream names.
+- **Verified on macOS** by `TestConfinedWorkerIsBoxed`, `TestOfflineBox` and
+  `TestConfinedFantasyAgentEndToEnd`: a confined worker reads and writes its workspace and
+  scratch, cannot read or write outside them, cannot open TCP, reaches only the named
+  upstream, and the upstream sees the host's key. The last test runs the real Fantasy worker
+  binary and a tool call with approval through the box.
+- **Not run on Linux.** The same tests are written to run there (the test binary doubles as
+  the `ntconfine` stage) and need a 7.1+ kernel.
+- **On Linux a deployment must ship `ntconfine-stage`** beside the host program, or set
+  `BoxOptions.StagePath`. macOS needs nothing extra.
 
 Which driver fits which mode, as a result:
 
