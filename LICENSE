@@ -14,7 +14,7 @@ Affero General Public License (pursuant to Section 7, "Additional Terms"),
 Neomantra Corp. hereby grants you permission to link, import, or combine
 `ntbrainbox` with open-source modules published under the MIT License by the
 NimbleTerminal, NimbleMarkets, or wethinkt organizations (including, without
-limitation, `ntbridles`), and to copy, modify, and distribute those MIT-licensed modules
+limitation, `ntbridle`), and to copy, modify, and distribute those MIT-licensed modules
 and resulting local CLI/desktop binaries under their respective MIT License
 terms, PROVIDED THAT:
 

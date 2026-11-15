@@ -12,7 +12,7 @@ behaves is in `pkg/brainbox/drivers/claude/NOTES.md`.
 
 Evan's decisions of 2026-11-15, which the rest follows from:
 
-1. ntbrainbox owns the session and its events. ntbridles depends on it.
+1. ntbrainbox owns the session and its events. ntbridle depends on it.
 2. An unconfined mode is available, for those who run without the confinement layer.
 3. `ntconfine` will gain network and pseudo-terminal allowances for agent workloads.
 
@@ -79,7 +79,7 @@ checked against the real CLI by an opt-in test (`task live`).
   `SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial`;
   files under `pkg/brainbox` carry `SPDX-License-Identifier: MIT`. `TestSPDXHeaders` checks both.
 - `LICENSE` and `LICENSE-COMMERCIAL.md` are `ntmediabox`'s texts with the module name changed
-  and the lists of example MIT modules replaced by `ntbridles`. `pkg/brainbox/LICENSE` is the
+  and the lists of example MIT modules replaced by `ntbridle`. `pkg/brainbox/LICENSE` is the
   neighbors' MIT text. **None has had legal review as a text for this module.**
 - `go.work` joins the two modules. Tasks run with `GOWORK=off` and visit each module.
 - **Release order**, when the time comes, as in `ntmediabox`: tag `pkg/brainbox/vX.Y.Z` first,
