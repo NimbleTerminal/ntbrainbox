@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Ex
 Deliberate design decisions, and where the build departs from the project specification
 (the `ntbrainbox` spec of 2026-11-15). The rule for anything the spec leaves open: pick the
 option that gives the agent less access by default. Evidence for how the Claude Code CLI
-behaves is in `drivers/claude/NOTES.md`.
+behaves is in `pkg/brainbox/drivers/claude/NOTES.md`.
 
 Evan's decisions of 2026-11-15, which the rest follows from:
 
@@ -20,6 +20,9 @@ Evan's decisions of 2026-11-15, which the rest follows from:
 
 ## B1. What is built and what is not
 
+Everything built so far is in the MIT sub-module `pkg/brainbox` (B2). Paths below are
+relative to it.
+
 | Spec item | State |
 |---|---|
 | fd 3 frame protocol, codec | **Done**: package `wire` (spec: `protocol.go`) |
@@ -29,39 +32,46 @@ Evan's decisions of 2026-11-15, which the rest follows from:
 | Worker-side framework for drivers | **Done**: package `worker` (not in the spec; see B4) |
 | A reference driver | **Done**: `drivers/claude`, direct topology only (spec asked for `drivers/antigravity`; see B7) |
 | Unconfined launcher | **Done**: `Direct` |
-| `ntconfine` policy builder (`policy.go`) | **Not started** |
-| Confined launcher (worker process on fd 3) | **Not started** |
-| `cmd/ntbrainbox-runner` (split-box tool runner) | **Not started** |
+| `ntconfine` policy builder (`policy.go`) | **Not started**; belongs in the root module |
+| Confined launcher (worker process on fd 3) | **Not started**; root module |
+| `cmd/ntbrainbox-runner` (split-box tool runner) | **Not started**; root module |
 | `ntconfine` network modes and pty allowance | **Not started**; changes belong in `ntconfine` |
 | `drivers/antigravity` | **Not started** |
 
 Everything marked done is exercised by tests under `-race`. The Claude Code driver is also
-checked against the real CLI by an opt-in test (`go test -tags live ./drivers/claude`).
+checked against the real CLI by an opt-in test (`task live`).
 
-## B2. License and visibility
+## B2. Two modules, two licenses
 
-- **Decision** (Evan, 2026-11-15): dual-licensed, the same structure as `ntconfine` and
-  `ntmediabox`: `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception, or a
-  Neomantra commercial license. Every file carries
-  `SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial`,
-  checked by `TestSPDXHeaders`.
+**Decision** (Evan, 2026-11-15): mirror `ntconfine` and `ntmediabox`.
+
+| Module | License | Holds |
+|---|---|---|
+| `nimbleterminal.dev/ntbrainbox` (repository root) | `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception, or a Neomantra commercial license | Confinement: the `ntconfine` policy builder, the confined launcher, the sandboxed tool runner. **Nothing is built here yet.** |
+| `nimbleterminal.dev/ntbrainbox/pkg/brainbox` | MIT | The protocol (`wire`), the session, host tools, the worker framework, the drivers, and the unconfined `Direct` launcher |
+
+- **Where the line is, and why.** Confinement is the licensed part. Everything needed to run
+  an agent without it is MIT. That follows from two things Evan said: an unconfined mode
+  must be usable without a license, and anyone adapting a harness needs a published
+  interface. So the session and the drivers are on the MIT side, not only the wire types.
+  This is more than `pkg/mediabox` holds (protocol, client and server), because here the
+  unconfined mode is a product in its own right. **Moving a package across the line later is
+  a file move**; say so if the drivers or the session should be on the other side.
+- The MIT module never imports the root module, `ntconfine` or `ntmediabox`.
+  `TestMITModuleImportsNoAGPLModule` enforces it, along with the MIT header on every file.
+- The MIT module has one dependency, `github.com/google/jsonschema-go` (MIT), for host tool
+  argument schemas. `pkg/confine` and `pkg/mediabox` have none.
+- Root files carry
+  `SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial`;
+  files under `pkg/brainbox` carry `SPDX-License-Identifier: MIT`. `TestSPDXHeaders` checks both.
 - `LICENSE` and `LICENSE-COMMERCIAL.md` are `ntmediabox`'s texts with the module name changed
-  and the lists of example MIT modules replaced by `ntbridles`. **They have not had legal
-  review as texts for this module.**
-- The linking exception is what lets MIT `ntbridles` import this module: it covers MIT
-  modules published by NimbleTerminal, for local CLI and desktop use. Hosted or closed-source
-  use of anything that links ntbrainbox needs AGPL compliance or a commercial license.
-- **Not done, and different from the neighbors**:
-  - There is no MIT sub-module. `ntconfine` and `ntmediabox` each publish their wire types
-    and client as a separate MIT module (`pkg/confine`, `pkg/mediabox`). Here the `wire`
-    frames and the `worker` framework are under the dual license, so a Go worker or driver
-    written by a third party is covered by it. A worker in another language that only
-    speaks the JSON protocol links nothing. Whether `wire` (and `worker`) should be MIT is
-    Evan's call.
-  - There is no `license.go` honor-gate (`CheckCommercialLicense`). The neighbors' version
-    lives in `ntconfine`'s root module, which this module does not import yet.
-- Nothing built so far imports `ntconfine`. The confined launcher should live in its own
-  package, so the unconfined mode never pulls it in.
+  and the lists of example MIT modules replaced by `ntbridles`. `pkg/brainbox/LICENSE` is the
+  neighbors' MIT text. **None has had legal review as a text for this module.**
+- `go.work` joins the two modules. Tasks run with `GOWORK=off` and visit each module.
+- **Release order**, when the time comes, as in `ntmediabox`: tag `pkg/brainbox/vX.Y.Z` first,
+  then point the root `go.mod` at it, then tag the root.
+- **Not done**: the `CheckCommercialLicense` honor-gate. The neighbors' version lives in
+  `ntconfine`'s root module, so it arrives with the confined launcher, in the root module.
 - The repository stays private and untagged until Evan decides.
 
 ## B3. NDJSON, not Protobuf
@@ -160,11 +170,13 @@ Recorded now so the next phase does not rediscover them:
   open sockets. They need their own review in `ntconfine`.
 - Split-box with an offline runner appears to fit `ntconfine` as it is. Not yet tested.
 - A full-box worker with a scratch home cannot use a subscription login, and a
-  credential-injecting proxy must not be used for one (`drivers/claude/NOTES.md` 2.5).
+  credential-injecting proxy must not be used for one (`pkg/brainbox/drivers/claude/NOTES.md` 2.5).
 
 ## B10. Layout differences from the spec
 
-- `protocol.go` is package `wire`, so workers in Go can import the frames without the host
-  session.
-- `drivers/claude/` replaces `drivers/antigravity/` for now (B7).
-- `worker/` is new (B4).
+- The spec's single package is two modules (B2). `box.go`, `tools.go` and `hooks.go` are in
+  `pkg/brainbox`; `policy.go` and `cmd/ntbrainbox-runner` will be in the root.
+- `protocol.go` is package `pkg/brainbox/wire`, so a Go worker can import the frames without
+  the host session.
+- `pkg/brainbox/drivers/claude/` replaces `drivers/antigravity/` for now (B7).
+- `pkg/brainbox/worker/` is new (B4).

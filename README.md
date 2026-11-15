@@ -12,19 +12,24 @@ it, whichever harness it is and wherever it runs.
 tools and one driver work unconfined. Confinement on `ntconfine` is not built yet. See
 `DECISIONS.md` B1 for the exact state.
 
+| Module | License | What it provides |
+|---|---|---|
+| [`nimbleterminal.dev/ntbrainbox`](.) | Dual (`AGPL-3.0-only` with Linking Exception, or Commercial) | Confinement on `ntconfine`: policy builder, confined launcher, sandboxed tool runner. Not built yet. |
+| [`nimbleterminal.dev/ntbrainbox/pkg/brainbox`](./pkg/brainbox) | [MIT](./pkg/brainbox/LICENSE) | The frame protocol, `Session`, host tools, the worker framework, drivers, and an unconfined launcher |
+
 ```go
-tools := ntbrainbox.NewHostTools()
-_ = ntbrainbox.RegisterFunc(tools,
+tools := brainbox.NewHostTools()
+_ = brainbox.RegisterFunc(tools,
     wire.ToolSpec{Name: "chart.zoom", Description: "Zoom the chart to a time range."},
     func(ctx context.Context, a ZoomArgs) (any, error) { return chart.Zoom(a.From, a.To) })
 
-s, err := ntbrainbox.Start(ctx, ntbrainbox.Config{
-    Launcher: ntbrainbox.Direct(claude.New(claude.Options{})), // unconfined
+s, err := brainbox.Start(ctx, brainbox.Config{
+    Launcher: brainbox.Direct(claude.New(claude.Options{})), // unconfined
     Tools:    tools,
 })
 defer s.Close()
 
-turn, _ := s.Prompt(ctx, ntbrainbox.Prompt{Text: "What happened at 14:32?"})
+turn, _ := s.Prompt(ctx, brainbox.Prompt{Text: "What happened at 14:32?"})
 for f := range s.Events() {
     switch f := f.(type) {
     case *wire.TextDelta:       fmt.Print(f.Text)
@@ -34,9 +39,11 @@ for f := range s.Events() {
 }
 ```
 
+Packages in `pkg/brainbox`:
+
 | Package | What it is |
 |---|---|
-| `ntbrainbox` | `Session`, `HostTools`, launchers, approval and observer hooks |
+| `brainbox` | `Session`, `HostTools`, launchers, approval and observer hooks |
 | `wire` | The frame protocol: one JSON object per line, both directions (fd 3 when confined) |
 | `worker` | The worker side: `Driver` and `Serve` |
 | `drivers/claude` | Driver for the Claude Code CLI, using the user's own install and login |
@@ -50,9 +57,12 @@ How access is decided:
 
 ## License
 
-Dual-licensed: `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception (see
-[`LICENSE`](LICENSE)), or a commercial license from Neomantra Corp. (see
-[`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)).
+- The root module is dual-licensed: `AGPL-3.0-only` with the NimbleTerminal Open-Source
+  Linking Exception (see [`LICENSE`](LICENSE)), or a commercial license from Neomantra Corp.
+  (see [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)).
+- [`pkg/brainbox`](./pkg/brainbox) is under the [MIT License](./pkg/brainbox/LICENSE) and never
+  imports the root module. Running an agent unconfined, writing a driver, and writing a
+  worker need only the MIT module.
 
 ## Development
 

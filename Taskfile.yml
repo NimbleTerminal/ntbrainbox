@@ -22,29 +22,32 @@ tasks:
     desc: Fail if go.mod or go.sum is not tidy
     cmds:
       - go mod tidy -diff
+      - go -C pkg/brainbox mod tidy -diff
 
   vet:
     cmds:
       - go vet ./...
-      - go vet -tags live ./drivers/claude
+      - go -C pkg/brainbox vet ./...
+      - go -C pkg/brainbox vet -tags live ./drivers/claude
 
   test:
-    desc: Run all tests with the race detector
+    desc: Run all tests in both modules with the race detector
     cmds:
       - go test -race ./...
+      - go -C pkg/brainbox test -race ./...
 
   fuzz:
     desc: Run each fuzzer for FUZZTIME
     cmds:
-      - go test ./wire -run '^$' -fuzz '^FuzzDecode$' -fuzztime {{.FUZZTIME}}
-      - go test ./wire -run '^$' -fuzz '^FuzzLineReaderSplits$' -fuzztime {{.FUZZTIME}}
-      - go test ./drivers/claude/proto -run '^$' -fuzz '^FuzzParse$' -fuzztime {{.FUZZTIME}}
-      - go test ./drivers/claude/proto -run '^$' -fuzz '^FuzzDecoderSplits$' -fuzztime {{.FUZZTIME}}
+      - go -C pkg/brainbox test ./wire -run '^$' -fuzz '^FuzzDecode$' -fuzztime {{.FUZZTIME}}
+      - go -C pkg/brainbox test ./wire -run '^$' -fuzz '^FuzzLineReaderSplits$' -fuzztime {{.FUZZTIME}}
+      - go -C pkg/brainbox test ./drivers/claude/proto -run '^$' -fuzz '^FuzzParse$' -fuzztime {{.FUZZTIME}}
+      - go -C pkg/brainbox test ./drivers/claude/proto -run '^$' -fuzz '^FuzzDecoderSplits$' -fuzztime {{.FUZZTIME}}
 
   live:
     desc: Run the Claude Code driver against the real CLI (uses your login)
     cmds:
-      - go test -tags live ./drivers/claude -run Live -count=1 -v
+      - go -C pkg/brainbox test -tags live ./drivers/claude -run Live -count=1 -v
 
   check:
     desc: Everything that must pass before a commit
