@@ -20,12 +20,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"regexp"
 	"slices"
-	"strings"
-	"sync"
 
 	charm "charm.land/fantasy"
 
@@ -80,17 +76,8 @@ type hostTool struct {
 	req    []string
 }
 
-var modelToolNameRE = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
-
-// modelToolName turns a host tool name into one a model API accepts: those
-// allow letters, digits, underscores and dashes, but no dot.
-func modelToolName(host string) string { return strings.ReplaceAll(host, ".", "__") }
-
-func newHostTool(spec wire.ToolSpec) (*hostTool, error) {
-	t := &hostTool{spec: spec, name: modelToolName(spec.Name), params: map[string]any{}}
-	if !modelToolNameRE.MatchString(t.name) {
-		return nil, fmt.Errorf("tool name %q cannot be offered to a model", spec.Name)
-	}
+func newHostTool(spec wire.ToolSpec, name string) (*hostTool, error) {
+	t := &hostTool{spec: spec, name: name, params: map[string]any{}}
 	if len(spec.InputSchema) > 0 {
 		var schema struct {
 			Properties map[string]any `json:"properties"`
@@ -127,16 +114,15 @@ func (d *Driver) Start(_ context.Context, init *wire.Init, host worker.Host) (*w
 		return nil, unsupported("the session asks for model %q but the driver was built with %q; the model is chosen when the driver is created",
 			init.Model, d.opts.Model.Model())
 	}
-	seen := map[string]string{}
+	names, err := worker.ModelToolNames(init.Tools)
+	if err != nil {
+		return nil, unsupported("%v", err)
+	}
 	for _, spec := range init.Tools {
-		t, err := newHostTool(spec)
+		t, err := newHostTool(spec, names[spec.Name])
 		if err != nil {
 			return nil, unsupported("%v", err)
 		}
-		if other, dup := seen[t.name]; dup {
-			return nil, unsupported("tools %q and %q would have the same name for the model", other, spec.Name)
-		}
-		seen[t.name] = spec.Name
 		d.tools = append(d.tools, t)
 	}
 	d.host, d.system = host, init.SystemPrompt
@@ -161,11 +147,7 @@ func (d *Driver) Start(_ context.Context, init *wire.Init, host worker.Host) (*w
 // turnTool is a host tool bound to one turn. It implements charm.AgentTool.
 type turnTool struct {
 	*hostTool
-	d    *Driver
-	turn string
-
-	mu     *sync.Mutex
-	denied *[]string
+	gate *worker.ToolGate
 }
 
 func (t *turnTool) Info() charm.ToolInfo {
@@ -175,67 +157,18 @@ func (t *turnTool) Info() charm.ToolInfo {
 func (*turnTool) ProviderOptions() charm.ProviderOptions   { return nil }
 func (*turnTool) SetProviderOptions(charm.ProviderOptions) {}
 
-// Run is called by Fantasy's loop when the model calls the tool. A tool that
-// is not read-only asks for approval first. The outcome goes back to the
-// model as the tool's result, so a refusal or failure is something it can
-// read and react to.
+// Run is called by Fantasy's loop when the model calls the tool. The gate
+// asks for approval where needed and reports the call to the host; a refusal
+// or failure goes back to the model as the tool's result.
 func (t *turnTool) Run(ctx context.Context, call charm.ToolCall) (charm.ToolResponse, error) {
-	args := json.RawMessage(call.Input)
-	if len(strings.TrimSpace(call.Input)) == 0 {
-		args = json.RawMessage(`{}`)
-	}
-	if !json.Valid(args) {
-		// Not reported as a started call: nothing was attempted.
-		return charm.NewTextErrorResponse("the arguments were not valid JSON"), nil
-	}
-	h := t.d.host
-	h.Emit(&wire.Tool{Turn: t.turn, ID: call.ID, Name: t.spec.Name, Host: true, Phase: wire.ToolStarted, Args: args})
-	finish := func(result string, isErr bool) (charm.ToolResponse, error) {
-		h.Emit(&wire.Tool{Turn: t.turn, ID: call.ID, Name: t.spec.Name, Host: true, Phase: wire.ToolCompleted, Result: result, IsError: isErr})
-		if isErr {
-			return charm.NewTextErrorResponse(result), nil
-		}
-		return charm.NewTextResponse(result), nil
-	}
-
-	if !t.spec.ReadOnly {
-		dec, err := h.Approve(ctx, &wire.ApprovalRequest{Turn: t.turn, Tool: t.spec.Name, Host: true,
-			ToolCall: call.ID, Args: args, Title: t.spec.Title})
-		if err != nil {
-			_, _ = finish("the request for approval was withdrawn", true)
-			return charm.ToolResponse{}, err
-		}
-		if dec.Decision == wire.DecisionDeny {
-			t.mu.Lock()
-			*t.denied = append(*t.denied, call.ID)
-			t.mu.Unlock()
-			msg := dec.Message
-			if msg == "" {
-				msg = "The user declined this action."
-			}
-			return finish(msg, true)
-		}
-		if len(dec.Args) > 0 {
-			args = dec.Args
-		}
-	}
-
-	result, err := h.CallTool(ctx, t.turn, t.spec.Name, args)
+	out, err := t.gate.Call(ctx, t.spec, call.ID, json.RawMessage(call.Input))
 	if err != nil {
-		var te *worker.ToolError
-		if errors.As(err, &te) {
-			return finish(te.Message, true)
-		}
-		_, _ = finish("the tool call was interrupted", true)
 		return charm.ToolResponse{}, err
 	}
-	// A string result reaches the model as that text, anything else as JSON.
-	text := string(result)
-	var s string
-	if json.Unmarshal(result, &s) == nil {
-		text = s
+	if out.IsError {
+		return charm.NewTextErrorResponse(out.Text), nil
 	}
-	return finish(text, false)
+	return charm.NewTextResponse(out.Text), nil
 }
 
 func failed(kind wire.ErrorKind, msg string) *wire.TurnComplete {
@@ -252,16 +185,13 @@ func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete 
 	}
 
 	// The agent is built per turn with exactly the tools offered this turn.
-	var (
-		mu     sync.Mutex
-		denied []string
-		tools  []charm.AgentTool
-	)
+	gate := &worker.ToolGate{Host: d.host, Turn: p.Turn}
+	var tools []charm.AgentTool
 	for _, t := range d.tools {
 		if p.Tools != nil && !slices.Contains(*p.Tools, t.spec.Name) {
 			continue
 		}
-		tools = append(tools, &turnTool{hostTool: t, d: d, turn: p.Turn, mu: &mu, denied: &denied})
+		tools = append(tools, &turnTool{hostTool: t, gate: gate})
 	}
 	opts := []charm.AgentOption{charm.WithStopConditions(charm.StepCountIs(d.opts.MaxSteps))}
 	if d.system != "" {
@@ -297,10 +227,10 @@ func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete 
 	})
 	if ctx.Err() != nil {
 		// A cancelled turn leaves the conversation as it was before it.
-		return &wire.TurnComplete{Status: wire.StatusCancelled, Denied: denied}
+		return &wire.TurnComplete{Status: wire.StatusCancelled, Denied: gate.Denied()}
 	}
 	if err != nil {
-		return &wire.TurnComplete{Status: wire.StatusError, ErrorKind: wire.ErrModel, Error: err.Error(), Denied: denied}
+		return &wire.TurnComplete{Status: wire.StatusError, ErrorKind: wire.ErrModel, Error: err.Error(), Denied: gate.Denied()}
 	}
 	if result == nil {
 		return failed(wire.ErrInternal, "the agent returned no result")
@@ -324,7 +254,7 @@ func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete 
 			CacheWriteTokens: u.CacheCreationTokens,
 		},
 		// No cost: Fantasy reports tokens, not money.
-		Denied: denied,
+		Denied: gate.Denied(),
 	}
 }
 

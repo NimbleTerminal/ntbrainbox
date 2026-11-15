@@ -9,7 +9,7 @@ A Go library that runs an AI agent harness as a worker and gives the host one wa
 it, whichever harness it is and wherever it runs.
 
 **Status: early and private; not for use yet.** The protocol, the session, host tools and
-two drivers work unconfined. Confinement works on macOS and is not yet verified on Linux.
+three drivers work unconfined. Confinement works on macOS and is not yet verified on Linux.
 See `DECISIONS.md` B1 for the exact state.
 
 | Module | License | What it provides |
@@ -48,6 +48,7 @@ Packages in `pkg/brainbox`:
 | `worker` | The worker side: `Driver` and `Serve` |
 | `drivers/claude` | Driver for the Claude Code CLI, using the user's own install and login |
 | `drivers/fantasy` | Driver for an in-process agent on Charm's Fantasy library, with any model the application supplies. Its own module. |
+| `drivers/ds4` | Driver for the ds4 local inference engine through ds4go: the model runs in the worker, with no API or network. Its own module. |
 
 Cost control and auditing, for any driver:
 

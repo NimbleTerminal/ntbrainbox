@@ -29,7 +29,7 @@ Unless a row says "root module", paths are relative to the MIT sub-module `pkg/b
 | Host tool registry with schema inference | **Done**: `tools.go` |
 | Approval handler and observer hooks | **Done**: `hooks.go` |
 | Worker-side framework for drivers | **Done**: package `worker` (not in the spec; see B4) |
-| Drivers | **Done**: `drivers/claude` (the Claude Code CLI) and `drivers/fantasy` (an in-process agent on Charm's Fantasy library), direct topology only. The spec asked for `drivers/antigravity`; see B7 |
+| Drivers | **Done**: `drivers/claude` (the Claude Code CLI), `drivers/fantasy` (an in-process agent on Charm's Fantasy library) and `drivers/ds4` (the ds4 local inference engine through ds4go; B13). The spec asked for `drivers/antigravity`; see B7 |
 | Access grants, granted MCP servers, per-turn tool narrowing | **Done**: `wire`, `box.go` (B12) |
 | Totals, budgets, audit log | **Done**: `meter.go`, `audit.go` (B11) |
 | Unconfined launcher | **Done**: `Direct` |
@@ -170,19 +170,52 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
 - It is **its own module**, `pkg/brainbox/drivers/fantasy`, still inside `pkg/brainbox` as
   agreed. Fantasy's module requires every provider's SDK; as a package of `pkg/brainbox` it
   would put all of that in the module graph of a session that uses another driver.
-- It builds against `charm.land/fantasy v0.45.2`, which needs Go 1.27. The neomantra fork's
-  DS4 and Kronk providers work with it by passing their model in; the driver has no
-  dependency on the fork.
-- **ds4go** (`github.com/NimbleMarkets/ds4go`, a Go wrapper that loads the `ds4` local
-  inference engine at run time) is the natural next driver (Evan, 2026-11-15). Two routes:
-  - Through this driver, today: the fork's `providers/ds4` gives a `fantasy.LanguageModel`
-    backed by ds4go. No new driver code; the agent loop stays Fantasy's.
-  - As its own `drivers/ds4`, if ds4's own session and tool-calling behaviour should be used
-    directly instead of Fantasy's loop. Not started.
-  - **Open question for a box**: a local model needs no network, which suits the offline
-    box. But ds4 loads a shared library and uses the GPU. On macOS, `ntconfine` denies the
-    Mach services Metal needs, so GPU inference inside the sandbox is likely to fail; the
-    split-box shape (model on the host, tools in the box) avoids the question. Untested.
+- It builds against upstream `charm.land/fantasy v0.45.2`, which needs Go 1.27, and against
+  nothing else. (Evan, 2026-11-15: the neomantra Fantasy fork is not maintained; use
+  upstream.) Any upstream provider works by passing its model in.
+
+## B13. Drivers for local engines; ds4go is the first
+
+**Decision** (Evan, 2026-11-15): a driver for ds4go, with more LLM engines expected.
+
+- **Three kinds of driver exist now**, and a new one is one of them:
+  1. *An agent program that somebody else wrote* (`drivers/claude`): launch it, speak its
+     protocol, translate.
+  2. *A library that supplies an agent loop over model APIs* (`drivers/fantasy`).
+  3. *A local inference engine with its own loop* (`drivers/ds4`): the model runs in the
+     worker's process, with no API, key or network.
+- **`worker.ToolGate` is what kinds 2 and 3 share.** A driver registers each host tool with
+  its engine as a function that calls the gate. The gate reports the call, asks for
+  approval when the tool is not read-only, runs it in the host, and hands the outcome back
+  as text for the model, a refusal or failure included. Approval behaves identically
+  whichever engine is underneath, because no driver implements it. `worker.ModelToolNames`
+  does the name mapping models need (`chart.zoom` becomes `chart__zoom`).
+- **Adding an engine** is then: open a session on it, register the tools through the gate,
+  translate its text and reasoning stream into frames, keep the conversation, refuse what it
+  cannot do. `drivers/ds4/driver.go` is about 250 lines and is the model to copy.
+- **The ds4 driver**:
+  - Uses ds4go's own tool loop, which knows each model family's prompt and tool-call syntax,
+    rather than a loop of ours.
+  - Takes an already-open `Engine` from the application and never closes it. Loading a model
+    is slow and takes tens of gigabytes, so one engine serves many sessions; the driver owns
+    only its session.
+  - ds4go ends its loop when a tool returns an error. A refused or failed host tool is
+    therefore returned to the model as text beginning `Error:`, so the model can react and
+    the turn continues. Only cancellation and a lost host stop the loop.
+  - A call to a tool that was not offered this turn fails the turn (ds4go refuses it).
+  - Reports no token usage, cannot resume, has no tools of its own, supports per-turn tool
+    narrowing.
+  - Its own module (`pkg/brainbox/drivers/ds4`), like the Fantasy driver, to keep ds4go's
+    dependencies out of other sessions.
+- **Verified on ds4go's mock engine only.** The tests run ds4go's real tool loop with
+  scripted model output. **No real model has been run through the driver**: live streaming
+  events, real tool-call syntax and sampling are untested. The machine this was written on
+  has the engine and models installed and idle; a load is an 80 GiB commitment and the right
+  engine options were not something to guess at.
+- **In a box**: a local model needs no network, which suits the offline box. But ds4 loads a
+  shared library and uses the GPU, and on macOS `ntconfine` denies the Mach services Metal
+  needs, so GPU inference inside the sandbox is likely to fail. Split-box (model on the
+  host, tools in the box) avoids the question. Untested.
 
 ## B8. The Claude Code driver
 

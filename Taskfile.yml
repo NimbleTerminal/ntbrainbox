@@ -24,6 +24,7 @@ tasks:
       - go mod tidy -diff
       - go -C pkg/brainbox mod tidy -diff
       - go -C pkg/brainbox/drivers/fantasy mod tidy -diff
+      - go -C pkg/brainbox/drivers/ds4 mod tidy -diff
 
   vet:
     cmds:
@@ -31,6 +32,7 @@ tasks:
       - go -C pkg/brainbox vet ./...
       - go -C pkg/brainbox vet -tags live ./drivers/claude
       - go -C pkg/brainbox/drivers/fantasy vet ./...
+      - go -C pkg/brainbox/drivers/ds4 vet ./...
 
   test:
     desc: Run all tests in every module with the race detector
@@ -38,6 +40,7 @@ tasks:
       - go test -race ./...
       - go -C pkg/brainbox test -race ./...
       - go -C pkg/brainbox/drivers/fantasy test -race ./...
+      - go -C pkg/brainbox/drivers/ds4 test -race ./...
 
   fuzz:
     desc: Run each fuzzer for FUZZTIME
