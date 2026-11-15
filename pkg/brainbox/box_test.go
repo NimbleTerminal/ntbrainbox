@@ -624,10 +624,7 @@ func TestObserverSeesBothDirections(t *testing.T) {
 	obs := ObserverFunc(func(dir Direction, f wire.Frame) {
 		mu.Lock()
 		defer mu.Unlock()
-		arrow := "> "
-		if dir == FromWorker {
-			arrow = "< "
-		}
+		arrow := map[Direction]string{ToWorker: "> ", FromWorker: "< ", Local: "= "}[dir]
 		log = append(log, arrow+f.FrameType())
 	})
 	s := start(t, &fakeDriver{}, Config{Observer: obs})
@@ -636,7 +633,7 @@ func TestObserverSeesBothDirections(t *testing.T) {
 	_ = s.Close()
 	mu.Lock()
 	defer mu.Unlock()
-	if got := strings.Join(log, ", "); got != "> init, < ready, > prompt, < turn_complete, > close" {
+	if got := strings.Join(log, ", "); got != "> init, < ready, > prompt, < turn_complete, > close, = exit" {
 		t.Errorf("observed frames = %s", got)
 	}
 }

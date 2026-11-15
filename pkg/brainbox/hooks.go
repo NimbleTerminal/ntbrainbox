@@ -30,6 +30,9 @@ type Direction int
 const (
 	ToWorker Direction = iota
 	FromWorker
+	// Local marks an event the session produced itself and never put on
+	// the wire: [*BudgetExceeded] and [*Exit].
+	Local
 )
 
 // Observer sees every frame a session sends and receives, for logging and
@@ -38,6 +41,18 @@ const (
 // not be modified.
 type Observer interface {
 	Frame(dir Direction, f wire.Frame)
+}
+
+// Observers returns an Observer that passes each frame to all of the given
+// ones, in order. Nil entries are skipped.
+func Observers(list ...Observer) Observer {
+	return ObserverFunc(func(dir Direction, f wire.Frame) {
+		for _, o := range list {
+			if o != nil {
+				o.Frame(dir, f)
+			}
+		}
+	})
 }
 
 // ObserverFunc adapts a function to [Observer].

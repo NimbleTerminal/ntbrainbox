@@ -220,6 +220,19 @@ The official SDKs can serve MCP tools without any HTTP server. Verified in
 - Limit: this only exists in headless mode. An interactive `claude` (the pop-out PTY view)
   cannot reach a server of type `sdk`; it would need the HTTP form.
 
+### 1.11 Spending cap
+
+`--max-budget-usd <amount>` stops the run when its cost passes the amount
+(`15-budget-exhausted`):
+
+- The turn ends with `result` `subtype:"error_max_budget_usd"`, `is_error:true`,
+  `terminal_reason:"budget_exhausted"`, `errors:["Reached maximum budget ($0.0001)"]`.
+- **The cap is checked between model requests, so it overshoots.** With a cap of $0.0001 the
+  recorded run cost $0.00044. A run capped at $0.0005 cost $0.00038 and finished normally.
+- The process then **exits with code 1**. The session cannot continue.
+- Cost varies run to run with prompt caching, so a cap near the cost of one turn is not a
+  reliable way to stop exactly there.
+
 ---
 
 ## 2. The Claude Agent SDK

@@ -180,6 +180,42 @@ Recorded now so the next phase does not rediscover them:
 - A full-box worker with a scratch home cannot use a subscription login, and a
   credential-injecting proxy must not be used for one (`pkg/brainbox/drivers/claude/NOTES.md` 2.5).
 
+## B11. Metering, budgets and the audit log
+
+All three live in the session (`pkg/brainbox`), so they work the same for every driver and
+every launcher.
+
+- **`Session.Stats`**: turns and how they ended, tokens, cost, tool calls by name, host tool
+  calls, and approvals asked, allowed, denied, auto-allowed and withdrawn.
+  - Tool calls, approvals and timings are counted by the host from what it saw.
+  - **Tokens and cost are what the worker reported about itself.** For an untrusted worker
+    that is a claim. A figure the host can stand behind needs the host to see the model
+    traffic, which is what the host-owned proxy of the full-box topology would provide.
+- **`Config.Budget`**, enforced by the host:
+  - `MaxCostUSD` and `MaxTurns` are checked before each prompt; `Prompt` returns
+    `ErrBudgetExceeded`.
+  - `MaxToolCallsPerTurn` and `MaxTurnTime` cancel a running turn.
+  - A `BudgetExceeded` event says which limit was hit. When it cancelled a turn it arrives
+    just before that turn's `turn_complete`.
+  - The cost cap is also sent to the worker (`Init.MaxCostUSD`) so a harness that can stop
+    mid-turn does. The Claude Code driver passes it as `--max-budget-usd`.
+  - **A cost cap overshoots.** Cost is known only when a model request finishes, in the host
+    and in the CLI alike. Budget for the cap plus one turn.
+- **`AuditLog`**, an `Observer` that writes JSON lines:
+  - Records what the agent was given, each prompt, every tool call with its arguments,
+    every approval and decision, each turn's outcome and cost, budget events and the exit.
+  - **By default it records what was done, not what was said**: sizes of prompts, replies
+    and tool results, not their text. `AuditOptions.Content` adds the text. The system
+    prompt and streaming deltas are never recorded.
+  - Tool arguments are always recorded and are not redacted. They can hold user data.
+  - Each record carries a sequence number and the hash of the record before it.
+    `VerifyAuditLog` detects an edited, removed or reordered record. It cannot detect a
+    cut-off tail or a changed last record by itself; comparing against a separately stored
+    `AuditLog.Head` does.
+  - A log that cannot be written does not stop the session. Check `AuditLog.Err`.
+- **Not done**: exporting metrics to a metrics system (the `Stats` struct is the whole
+  interface), per-tool or per-day budgets, redaction rules, and log rotation.
+
 ## B10. Layout differences from the spec
 
 - The spec's single package is two modules (B2). `box.go`, `tools.go` and `hooks.go` are in

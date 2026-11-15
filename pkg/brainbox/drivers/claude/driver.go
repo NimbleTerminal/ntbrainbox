@@ -625,6 +625,9 @@ func (d *Driver) turnComplete(r *proto.Result) *wire.TurnComplete {
 		tc.Error = firstNonEmpty(strings.Join(r.Errors, "; "), r.Result, "the turn failed")
 		tc.Text = ""
 		switch {
+		case r.Subtype == "error_max_budget_usd":
+			tc.ErrorKind = wire.ErrBudget
+			tc.Error = firstNonEmpty(strings.Join(r.Errors, "; "), "the session's spending limit was reached")
 		case strings.Contains(tc.Error, "No conversation found"):
 			tc.ErrorKind = wire.ErrSessionNotFound
 		case r.TerminalReason == "api_error" && strings.HasPrefix(r.Result, "Not logged in"):

@@ -64,6 +64,9 @@ type Config struct {
 	Approve ApprovalHandler
 	// Observer, when set, sees every frame in both directions.
 	Observer Observer
+	// Budget limits what the session may spend and do. The zero value sets
+	// no limits.
+	Budget Budget
 	// CloseGrace overrides [DefaultCloseGrace].
 	CloseGrace time.Duration
 }
@@ -115,6 +118,7 @@ type Session struct {
 	done   chan struct{} // closed when the read loop has finished
 
 	mu        sync.Mutex
+	meter     *meter
 	nextTurn  int
 	approvals map[string]*wire.ApprovalRequest // awaiting a decision
 	allowed   map[string]bool                  // tools allowed for the session
@@ -144,6 +148,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		done:      make(chan struct{}),
 		approvals: make(map[string]*wire.ApprovalRequest),
 		allowed:   make(map[string]bool),
+		meter:     newMeter(cfg.Budget, time.Now()),
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 
@@ -157,6 +162,7 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		SystemPrompt: cfg.SystemPrompt,
 		Resume:       cfg.Resume,
 		Tools:        cfg.Tools.Specs(),
+		MaxCostUSD:   cfg.Budget.MaxCostUSD,
 		Config:       cfg.Options,
 	}
 	abort := func(err error) (*Session, error) {
@@ -268,14 +274,43 @@ func (s *Session) Prompt(ctx context.Context, p Prompt) (turn string, err error)
 		return "", err
 	}
 	s.mu.Lock()
+	if limit, ok := s.meter.admit(); !ok {
+		s.mu.Unlock()
+		return "", fmt.Errorf("%w: %s", ErrBudgetExceeded, limit)
+	}
 	s.nextTurn++
 	turn = "t" + strconv.Itoa(s.nextTurn)
+	s.meter.stats.Turns++
+	s.meter.turnStart[turn] = time.Now()
+	if d := s.cfg.Budget.MaxTurnTime; d > 0 {
+		s.meter.turnTimer[turn] = time.AfterFunc(d, func() { s.overBudget(turn, LimitTurnTime) })
+	}
 	s.mu.Unlock()
 	err = s.write(&wire.Prompt{Turn: turn, Text: p.Text, Attachments: p.Attachments, OutputSchema: p.OutputSchema})
 	if err != nil {
 		return "", fmt.Errorf("brainbox: send prompt: %w", err)
 	}
 	return turn, nil
+}
+
+// overBudget cancels a running turn that has hit a limit. The matching
+// BudgetExceeded event is delivered by the read loop, just before the
+// turn's TurnComplete, so events stay in order.
+func (s *Session) overBudget(turn, limit string) {
+	s.mu.Lock()
+	first := s.meter.trip(turn, limit)
+	s.mu.Unlock()
+	if first {
+		_ = s.write(&wire.Cancel{Turn: turn})
+	}
+}
+
+// Stats returns the session's totals so far. It may be called at any time,
+// including after the session has closed.
+func (s *Session) Stats() Stats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.meter.snapshot()
 }
 
 // Cancel aborts a turn. The turn still ends with a [*wire.TurnComplete],
@@ -308,8 +343,15 @@ func (s *Session) Decide(id string, d wire.ApprovalDecision) error {
 	s.mu.Lock()
 	req := s.approvals[id]
 	delete(s.approvals, id)
-	if req != nil && d.Decision == wire.DecisionAllowSession {
-		s.allowed[req.Tool] = true
+	if req != nil {
+		if d.Decision == wire.DecisionDeny {
+			s.meter.stats.ApprovalsDenied++
+		} else {
+			s.meter.stats.ApprovalsAllowed++
+		}
+		if d.Decision == wire.DecisionAllowSession {
+			s.allowed[req.Tool] = true
+		}
 	}
 	s.mu.Unlock()
 	if req == nil {
@@ -333,6 +375,7 @@ func (s *Session) readLoop() {
 		werr := s.worker.Wait()
 		s.mu.Lock()
 		expected := s.closing
+		s.meter.stopTimers()
 		s.mu.Unlock()
 		exit := &Exit{Expected: expected}
 		if !expected {
@@ -341,6 +384,7 @@ func (s *Session) readLoop() {
 				exit.Err = readErr
 			}
 		}
+		s.observe(Local, exit)
 		s.deliver(exit)
 		close(s.events)
 		close(s.done)
@@ -356,13 +400,23 @@ func (s *Session) readLoop() {
 		s.observe(FromWorker, f)
 		switch f := f.(type) {
 		case *wire.HostToolRequest:
+			s.mu.Lock()
+			s.meter.stats.HostToolCalls++
+			s.mu.Unlock()
 			go s.runHostTool(f)
+		case *wire.Tool:
+			s.onTool(f)
+		case *wire.TurnComplete:
+			s.onTurnComplete(f)
 		case *wire.ApprovalRequest:
 			s.onApprovalRequest(f)
 		case *wire.ApprovalCancel:
 			s.mu.Lock()
 			_, pending := s.approvals[f.ID]
 			delete(s.approvals, f.ID)
+			if pending {
+				s.meter.stats.ApprovalsWithdrawn++
+			}
 			s.mu.Unlock()
 			if pending && s.cfg.Approve == nil {
 				s.deliver(f)
@@ -373,6 +427,43 @@ func (s *Session) readLoop() {
 			s.deliver(f)
 		}
 	}
+}
+
+func (s *Session) onTool(f *wire.Tool) {
+	over := false
+	s.mu.Lock()
+	switch f.Phase {
+	case wire.ToolStarted:
+		over = s.meter.toolStarted(f)
+	case wire.ToolCompleted:
+		if f.IsError {
+			s.meter.stats.ToolErrors++
+		}
+	}
+	s.mu.Unlock()
+	s.deliver(f)
+	if over {
+		s.overBudget(f.Turn, LimitToolCalls)
+	}
+}
+
+func (s *Session) onTurnComplete(tc *wire.TurnComplete) {
+	s.mu.Lock()
+	tripped, costReached := s.meter.turnDone(tc, time.Now())
+	s.mu.Unlock()
+	if tripped != "" {
+		s.local(&BudgetExceeded{Turn: tc.Turn, Limit: tripped, Cancelled: true})
+	}
+	s.deliver(tc)
+	if costReached {
+		s.local(&BudgetExceeded{Turn: tc.Turn, Limit: LimitCost})
+	}
+}
+
+// local delivers an event the session produced itself.
+func (s *Session) local(f wire.Frame) {
+	s.observe(Local, f)
+	s.deliver(f)
 }
 
 func (s *Session) runHostTool(req *wire.HostToolRequest) {
@@ -389,7 +480,11 @@ func (s *Session) runHostTool(req *wire.HostToolRequest) {
 func (s *Session) onApprovalRequest(req *wire.ApprovalRequest) {
 	s.mu.Lock()
 	auto := s.allowed[req.Tool]
-	if !auto {
+	s.meter.stats.ApprovalsRequested++
+	if auto {
+		s.meter.stats.ApprovalsAuto++
+		s.meter.stats.ApprovalsAllowed++
+	} else {
 		s.approvals[req.ID] = req
 	}
 	s.mu.Unlock()

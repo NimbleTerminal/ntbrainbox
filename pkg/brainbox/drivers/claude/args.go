@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/wire"
@@ -141,6 +142,9 @@ func (l launch) args() ([]string, error) {
 
 	if l.init.Model != "" {
 		a = append(a, "--model", l.init.Model)
+	}
+	if l.init.MaxCostUSD > 0 {
+		a = append(a, "--max-budget-usd", strconv.FormatFloat(l.init.MaxCostUSD, 'f', -1, 64))
 	}
 	if l.init.SystemPrompt != "" {
 		a = append(a, "--append-system-prompt", l.init.SystemPrompt)

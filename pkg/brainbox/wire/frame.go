@@ -114,6 +114,10 @@ type Init struct {
 	Resume string `json:"resume,omitempty"`
 	// Tools are the host-bridged tools the agent may call.
 	Tools []ToolSpec `json:"tools,omitempty"`
+	// MaxCostUSD, when positive, is the most this worker may spend. The
+	// host enforces its own budget between turns; a driver whose harness
+	// can stop mid-turn on cost should apply this too.
+	MaxCostUSD float64 `json:"max_cost_usd,omitempty"`
 	// Config carries driver-specific settings. A driver ignores keys it
 	// does not know.
 	Config map[string]string `json:"config,omitempty"`
@@ -339,6 +343,7 @@ const (
 	ErrProtocol         ErrorKind = "protocol"          // one side broke this protocol
 	ErrInternal         ErrorKind = "internal"          // the driver or harness failed
 	ErrBusy             ErrorKind = "busy"              // a prompt arrived while a turn was running
+	ErrBudget           ErrorKind = "budget"            // a spending or turn limit was reached
 )
 
 // Error reports a problem that is not the outcome of a turn. Sent in place

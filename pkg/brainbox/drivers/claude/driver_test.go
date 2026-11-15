@@ -424,6 +424,32 @@ func TestTurnErrorsAreClassified(t *testing.T) {
 	}
 }
 
+// The cost cap is passed to the CLI, which stops mid-turn when it is hit. The
+// recording is of the real CLI doing so.
+func TestBudgetExhaustedMidTurn(t *testing.T) {
+	r := run(t, "15-budget-exhausted", runOpts{cfg: brainbox.Config{Budget: brainbox.Budget{MaxCostUSD: 0.0001}}})
+	argv := r.argv()
+	if i := slices.Index(argv, "--max-budget-usd"); i < 0 || argv[i+1] != "0.0001" {
+		t.Fatalf("the cap was not passed to the CLI: %q", argv)
+	}
+	r.prompt("write an essay")
+	_, tc := r.turn()
+	if tc.Status != wire.StatusError || tc.ErrorKind != wire.ErrBudget || !strings.Contains(tc.Error, "maximum budget") {
+		t.Errorf("turn complete = %+v", tc)
+	}
+	// The CLI overshot its cap, and the host's own accounting notices.
+	if tc.CostUSD <= 0.0001 {
+		t.Errorf("recorded cost %v does not exceed the cap; the recording no longer shows an overshoot", tc.CostUSD)
+	}
+	ev, ok := r.next().(*brainbox.BudgetExceeded)
+	if !ok || ev.Limit != brainbox.LimitCost {
+		t.Errorf("event after the turn = %#v, want BudgetExceeded for cost", ev)
+	}
+	if _, err := r.s.Prompt(context.Background(), brainbox.Prompt{Text: "more"}); !errors.Is(err, brainbox.ErrBudgetExceeded) {
+		t.Errorf("Prompt after the cap: %v", err)
+	}
+}
+
 func TestFailedToolServerIsReported(t *testing.T) {
 	r := run(t, "05-mcp-bad-token", runOpts{})
 	r.prompt("hi")

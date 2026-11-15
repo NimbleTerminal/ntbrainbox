@@ -48,6 +48,12 @@ Packages in `pkg/brainbox`:
 | `worker` | The worker side: `Driver` and `Serve` |
 | `drivers/claude` | Driver for the Claude Code CLI, using the user's own install and login |
 
+Cost control and auditing, for any driver:
+
+- `Config.Budget` caps cost, turns, tool calls per turn and turn time. The host enforces it.
+- `Session.Stats()` reports turns, tokens, cost, tool calls and approvals so far.
+- `NewAuditLog` records what the agent did as tamper-evident JSON lines.
+
 How access is decided:
 
 - A host tool marked read-only runs without asking. Every other host tool call needs approval.
