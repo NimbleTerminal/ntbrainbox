@@ -39,8 +39,8 @@ Unless a row says "root module", paths are relative to the MIT sub-module `pkg/b
 | A boxed agent | **Done**: `drivers/fantasy/cmd/ntbrainbox-fantasy-worker`, run end to end in the macOS sandbox against a fake model API behind the proxy |
 | `cmd/ntbrainbox-runner` (split-box tool runner) | **Not started**; root module |
 | Loopback-TCP relay for harnesses that need `HTTPS_PROXY` | **Not started** (B9) |
-| `ntconfine` proxy socket | **Done on `ntconfine`'s `agent-egress` branch**, unmerged; Linux half not run on a kernel (B9) |
-| GPU in a box | **Done on macOS**: `BoxOptions.GPU`, on `ntconfine`'s `agent-gpu` branch (B14). Not implemented on Linux; not tried with a real model |
+| `ntconfine` proxy socket | **Done on `ntconfine`'s `agent-egress` branch**, unmerged; verified on Linux 7.1 and 7.3.4 kernels (B9) |
+| GPU in a box | **Done on macOS and on Linux with the NVIDIA driver**: `BoxOptions.GPU`, on `ntconfine`'s `agent-workloads` branch (B14). Run with a real model on Linux only |
 | `ntconfine` pty allowance | **Not started** |
 | `drivers/antigravity` | **Not started** |
 
@@ -246,13 +246,18 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
   - What `ntconfine` grants for it is listed in its `SECURITY.md` section 6: the driver's
     device nodes, some of `/proc` and `/sys`, two files of the worker's own in `/proc`,
     truncation, and one kind of socket.
-  - **The socket is the part to weigh.** CUDA creates a Unix sequenced-packet socket while
-    starting and fails if it cannot. On Linux 7.1 and later the worker can connect it to
-    nothing. On older kernels it can connect to any such socket with a path that file
-    permissions allow, because Landlock cannot refuse that before 7.1. Those sockets are
-    rare, and stream sockets stay refused. I allowed it on older kernels so that the GPU
-    works on today's kernels; refusing it there, as the proxy socket is, is a one-line
-    change if Evan prefers strict.
+  - **The socket is the part to weigh** (reviewed and tightened 2026-11-15; Evan chose to
+    try refusing the socket calls rather than refuse the GPU on older kernels).
+    - CUDA makes two Unix sequenced-packet sockets while starting. It tries to connect one
+      to NVIDIA's optional sharing daemon and carries on when that fails. It binds the
+      other to an abstract name of its own and listens on it, and fails if it cannot.
+    - So `ntconfine` now refuses `connect` under a GPU policy with no proxy socket: the
+      worker can connect out to nothing, on any kernel. Before this, on kernels older than
+      7.1, it could reach any such socket with a path.
+    - `bind` and `listen` have to stay. **A process outside the box can therefore connect
+      to a socket the boxed worker listens on.** That is not closed and cannot be with
+      the mechanisms in use. `ntconfine/SECURITY.md` section 6 says what follows from it.
+    - `TestLiveConfinedDS4` passes with this in place (25 s to load, 38 s for the turn).
   - What the host has to supply, beyond `GPU: true`: read access to the CUDA library
     directory, `/etc/ld.so.cache`, `/usr/share/nvidia`, `libds4`'s directory and the
     model; `WritePaths: ["/tmp/ds4.lock"]`, a lock `libds4` keeps at a fixed path; and the
@@ -312,11 +317,15 @@ What was built in `ntconfine`, on its branch `agent-egress` (not merged, not rel
   any API key live in the host process behind that socket; the worker never holds a key.
 - This is the spec's `NetworkHostProxy` mode. `NetworkOffline` is `ntconfine`'s default and
   needs nothing.
-- Verified on macOS against the real sandbox. On Linux the seccomp part is verified in a
-  simulator, and on a real Linux 7.0 kernel the policy is refused as designed (2026-11-15).
-  **The Landlock rule that pins the socket has not been run**: it needs Landlock ABI 9
-  (Linux 7.1), and no such kernel was available. `task test-sandbox-linux` in `ntconfine`
-  must pass on one first.
+- Verified on macOS against the real sandbox. On a real Linux 7.0 kernel the policy is
+  refused as designed. **The Landlock rule that pins the socket has now run** (2026-11-15):
+  `ntconfine`'s tests pass on Linux 7.1.0 (Landlock ABI 9) and 7.3.4 (ABI 10), aarch64, in
+  a KVM guest. Not run on x86-64.
+- A review of the branches the same day found two gaps, both now closed in `ntconfine`:
+  a worker with a proxy socket could listen on an abstract socket name, and on kernels
+  older than 7.1 any worker could send datagrams to a socket by path through a datagram
+  socket pair. A boxed worker now cannot name a socket, listen, or create a datagram pair
+  (the GPU is the one exception, see B14).
 - **Running `ntconfine` on Linux found a bug that hid on macOS**: every open with `O_TRUNC`
   was refused, so an agent could not overwrite a file. `Policy.AllowTruncate` fixes it and
   `Confined` sets it. Still refused on Linux for a boxed agent: the `chmod` family and
