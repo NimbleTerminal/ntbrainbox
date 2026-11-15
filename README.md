@@ -47,6 +47,7 @@ Packages in `pkg/brainbox`:
 | `wire` | The frame protocol: one JSON object per line, both directions (fd 3 when confined) |
 | `worker` | The worker side: `Driver` and `Serve` |
 | `drivers/claude` | Driver for the Claude Code CLI, using the user's own install and login |
+| `drivers/fantasy` | Driver for an in-process agent on Charm's Fantasy library, with any model the application supplies. Its own module. |
 
 Cost control and auditing, for any driver:
 
@@ -57,7 +58,11 @@ Cost control and auditing, for any driver:
 How access is decided:
 
 - A host tool marked read-only runs without asking. Every other host tool call needs approval.
-- A driver gives the agent none of its harness's own tools unless the host opts in.
+- The agent gets none of its harness's own tools unless the host grants a category
+  (`read_files`, `write_files`, `run_commands`, `fetch`, `web_search`, `subagents`). The
+  categories mean the same for every driver.
+- External MCP servers are granted by name, never inherited from the user's setup.
+- A turn can be narrowed to a subset of the host tools, where the driver supports it.
 - `Direct` runs with no sandbox: the harness has the user's own rights, so the tools it is
   given are the whole of the protection.
 

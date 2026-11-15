@@ -140,14 +140,6 @@ func (m *meter) admit() (limit string, ok bool) {
 	return "", true
 }
 
-// remainingCost is what is left of the cost cap, or 0 when there is none.
-func (m *meter) remainingCost() float64 {
-	if m.budget.MaxCostUSD <= 0 {
-		return 0
-	}
-	return max(m.budget.MaxCostUSD-m.stats.CostUSD, 0)
-}
-
 // trip records that a turn hit a limit. It reports whether this is the
 // first limit the turn has hit, in which case the caller cancels the turn.
 func (m *meter) trip(turn, limit string) bool {

@@ -30,7 +30,9 @@ relative to it.
 | Host tool registry with schema inference | **Done**: `tools.go` |
 | Approval handler and observer hooks | **Done**: `hooks.go` |
 | Worker-side framework for drivers | **Done**: package `worker` (not in the spec; see B4) |
-| A reference driver | **Done**: `drivers/claude`, direct topology only (spec asked for `drivers/antigravity`; see B7) |
+| Drivers | **Done**: `drivers/claude` (the Claude Code CLI) and `drivers/fantasy` (an in-process agent on Charm's Fantasy library), direct topology only. The spec asked for `drivers/antigravity`; see B7 |
+| Access grants, granted MCP servers, per-turn tool narrowing | **Done**: `wire`, `box.go` (B12) |
+| Totals, budgets, audit log | **Done**: `meter.go`, `audit.go` (B11) |
 | Unconfined launcher | **Done**: `Direct` |
 | `ntconfine` policy builder (`policy.go`) | **Not started**; belongs in the root module |
 | Confined launcher (worker process on fd 3) | **Not started**; root module |
@@ -132,13 +134,37 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
   changes what the harness does outside it.
 - A denial is not remembered: the next call asks again.
 
-## B7. The first driver is Claude Code, not Antigravity
+## B7. Two drivers of opposite shapes; Antigravity not yet
 
 - The spec names `drivers/antigravity` as the reference adapter. The Claude Code protocol
-  had already been recorded, parsed and fuzzed (in ntbridles, before this repository existed),
-  so it became the first driver and the proof that the frames fit a real harness.
-- **Limit**: the frames have been validated against one harness. Expect them to move when
-  the second driver is written, and let them move then, against a real protocol.
+  had already been recorded, parsed and fuzzed, so it became the first driver.
+- **`drivers/fantasy` is the second**, chosen because it is the opposite shape: no
+  subprocess and no protocol to parse. Fantasy's agent loop runs in the worker against a
+  model the application supplies, and it has no tools of its own.
+- **What the second driver changed in the protocol: nothing had to be removed, and three
+  things turned out to be optional.** Resume, cost in dollars, and tools of the harness's own
+  are things Claude Code has and Fantasy lacks. All three were already optional
+  (`CapResume`, a zero `CostUSD`, an empty `Ready.Access`). Per-turn tool narrowing went the
+  other way: Fantasy does it, Claude Code cannot, and it is a capability.
+- The Fantasy driver:
+  - Takes a `fantasy.LanguageModel` from the application. Choosing the provider, and
+    supplying any API key, happens there. The driver never sees a key.
+  - Offers the model only host-bridged tools. A tool that is not read-only asks for approval
+    inside the tool call, so a refusal reaches the model as that call's result.
+  - Model APIs do not allow a dot in a tool name, so `chart.zoom` is offered as
+    `chart__zoom`. Frames carry the host's name.
+  - Keeps the conversation in memory. A cancelled or failed turn leaves it unchanged. It
+    cannot resume and says so.
+  - Stops a turn after `MaxSteps` model requests (32 by default).
+  - **Is tested only against a scripted model.** No test calls a real provider, because
+    none was available to test with. The Fantasy calls it makes are the library's
+    documented streaming loop; how a particular provider behaves under it is unverified.
+- It is **its own module**, `pkg/brainbox/drivers/fantasy`, still inside `pkg/brainbox` as
+  agreed. Fantasy's module requires every provider's SDK; as a package of `pkg/brainbox` it
+  would put all of that in the module graph of a session that uses another driver.
+- It builds against `charm.land/fantasy v0.45.2`, which needs Go 1.27. The neomantra fork's
+  DS4 and Kronk providers work with it by passing their model in; the driver has no
+  dependency on the fork.
 
 ## B8. The Claude Code driver
 
@@ -215,6 +241,34 @@ every launcher.
   - A log that cannot be written does not stop the session. Check `AuditLog.Err`.
 - **Not done**: exporting metrics to a metrics system (the `Stats` struct is the whole
   interface), per-tool or per-day budgets, redaction rules, and log rotation.
+
+## B12. Access grants
+
+What the agent may do beyond the host's tools is granted in `init`, by the host, in terms
+that mean the same for every harness. The default is nothing.
+
+- **`Access` categories**: `read_files`, `write_files`, `run_commands`, `fetch`,
+  `web_search`, `subagents`. Each driver maps a category onto its harness's tools.
+  `Ready.Access` reports what was actually enabled, which can be less than what was granted.
+- **`MCPServers`**: external MCP servers, by command or URL. A worker that cannot provide one
+  refuses to start, because the host asked for a tool the agent would then silently lack.
+  Their tools are never pre-approved.
+- **`Prompt.Tools`** narrows the host tools offered for one turn. "None" and "all" are
+  distinct on the wire (an empty list against an absent one). A session whose worker lacks
+  `tool_selection` returns `ErrUnsupported` rather than run the turn with every tool.
+- **Why this is context control as well as access control**: every tool description is sent
+  to the model on every request. Granting less means the model reads less and is steered by
+  less, as well as being able to do less.
+- **In the direct topology, `write_files` and `run_commands` give the agent the user's own
+  rights**, limited only by per-call approval. The sandbox is what would bound them.
+- Claude Code driver: maps every category except `subagents` (`drivers/claude/NOTES.md`
+  1.12), and reports any CLI tool it asked for and did not get. A live test checks the
+  mapped names exist in the installed CLI.
+- Fantasy driver: has no tools of its own, so enables no category; supports per-turn
+  narrowing; refuses external MCP servers.
+- **Not done**: skill directories and project instruction files as grants. Both drivers
+  currently load neither. A host that wants an instruction file can read it and pass it in
+  the system prompt.
 
 ## B10. Layout differences from the spec
 

@@ -23,18 +23,21 @@ tasks:
     cmds:
       - go mod tidy -diff
       - go -C pkg/brainbox mod tidy -diff
+      - go -C pkg/brainbox/drivers/fantasy mod tidy -diff
 
   vet:
     cmds:
       - go vet ./...
       - go -C pkg/brainbox vet ./...
       - go -C pkg/brainbox vet -tags live ./drivers/claude
+      - go -C pkg/brainbox/drivers/fantasy vet ./...
 
   test:
-    desc: Run all tests in both modules with the race detector
+    desc: Run all tests in every module with the race detector
     cmds:
       - go test -race ./...
       - go -C pkg/brainbox test -race ./...
+      - go -C pkg/brainbox/drivers/fantasy test -race ./...
 
   fuzz:
     desc: Run each fuzzer for FUZZTIME
