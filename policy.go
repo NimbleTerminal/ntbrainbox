@@ -37,6 +37,13 @@ type BoxOptions struct {
 	// all, which is the default.
 	ProxySocket string
 
+	// GPU lets the worker compute on the machine's GPU, for a worker that
+	// runs a model in its own process. Off by default. It exposes the GPU
+	// driver to the worker and nothing else; see ntconfine's SECURITY.md,
+	// section 6. Available on Apple silicon Macs only so far: elsewhere a
+	// box that asks for it does not start.
+	GPU bool
+
 	// ReadPaths and ExecPaths add to what the worker may read and run, for
 	// example a toolchain a tool runner needs. Every executable listed can
 	// be started by the agent, with the sandbox's rights.
@@ -73,6 +80,7 @@ func (o BoxOptions) policy(scratch string) (ntconfine.Policy, error) {
 	}
 	pol.ReadPaths = slices.Compact(pol.ReadPaths)
 	pol.ProxySocket = o.ProxySocket
+	pol.GPU = o.GPU
 	pol.MaxProcesses, pol.MaxOpenFiles, pol.MaxAddressSpace = o.MaxProcesses, o.MaxOpenFiles, o.MaxAddressSpace
 	// The sandbox is the point of this launcher. It never runs a worker
 	// without one; for that there is brainbox.Direct.

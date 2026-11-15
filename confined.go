@@ -61,7 +61,13 @@ func (l *confinedLauncher) Launch(context.Context) (brainbox.Worker, error) {
 	if err != nil {
 		return fail(err)
 	}
-	h, err := ntconfine.StartHelper(ntconfine.HelperConfig{Policy: pol, WorkerPath: l.opts.WorkerPath, WorkerArgs: l.opts.WorkerArgs, StagePath: l.opts.StagePath})
+	h, err := ntconfine.StartHelper(ntconfine.HelperConfig{
+		Policy: pol, WorkerPath: l.opts.WorkerPath, WorkerArgs: l.opts.WorkerArgs, StagePath: l.opts.StagePath,
+		// The worker starts in its own scratch directory, not wherever the
+		// host happens to be. It can read it, which a GPU runtime needs,
+		// and a relative path in the worker lands somewhere it may write.
+		Dir: scratch,
+	})
 	if err != nil {
 		return fail(fmt.Errorf("ntbrainbox: start confined worker: %w", err))
 	}

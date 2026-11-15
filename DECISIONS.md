@@ -40,6 +40,7 @@ Unless a row says "root module", paths are relative to the MIT sub-module `pkg/b
 | `cmd/ntbrainbox-runner` (split-box tool runner) | **Not started**; root module |
 | Loopback-TCP relay for harnesses that need `HTTPS_PROXY` | **Not started** (B9) |
 | `ntconfine` proxy socket | **Done on `ntconfine`'s `agent-egress` branch**, unmerged; Linux half not run on a kernel (B9) |
+| GPU in a box | **Done on macOS**: `BoxOptions.GPU`, on `ntconfine`'s `agent-gpu` branch (B14). Not implemented on Linux; not tried with a real model |
 | `ntconfine` pty allowance | **Not started** |
 | `drivers/antigravity` | **Not started** |
 
@@ -85,9 +86,9 @@ checked against the real CLI by an opt-in test (`task live`).
   then point the root `go.mod` at it, then tag the root.
 - **The root module now imports `ntconfine`**, which is under the same dual license. Its
   `go.mod` replaces `ntconfine` and `ntconfine/pkg/confine` with the sibling checkout,
-  because `Policy.ProxySocket` is only on `ntconfine`'s `agent-egress` branch. **To build the
-  root module, `ntconfine` must be checked out beside this repository on that branch.** The
-  MIT module builds without it.
+  because `Policy.ProxySocket` and `Policy.GPU` are only on `ntconfine`'s `agent-gpu` branch
+  (which includes `agent-egress`). **To build the root module, `ntconfine` must be checked
+  out beside this repository on that branch.** The MIT module builds without it.
 - **Not done**: the `CheckCommercialLicense` honor-gate. `ntconfine` has it; `Confined` does
   not call it yet.
 - The repository stays private and untagged until Evan decides.
@@ -212,10 +213,40 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
   events, real tool-call syntax and sampling are untested. The machine this was written on
   has the engine and models installed and idle; a load is an 80 GiB commitment and the right
   engine options were not something to guess at.
-- **In a box**: a local model needs no network, which suits the offline box. But ds4 loads a
-  shared library and uses the GPU, and on macOS `ntconfine` denies the Mach services Metal
-  needs, so GPU inference inside the sandbox is likely to fail. Split-box (model on the
-  host, tools in the box) avoids the question. Untested.
+- **In a box**: a local model needs no network, which suits the offline box, and it needs the
+  GPU, which a box can now grant (B14). Not yet tried with ds4 itself.
+
+## B14. GPU in a box
+
+**Request** (Evan, 2026-11-15): work out how to allow the GPU securely.
+
+- **`BoxOptions.GPU`** grants a boxed worker the GPU, off by default. It maps to
+  `ntconfine`'s `Policy.GPU`, on its `agent-gpu` branch.
+- **What it takes on Apple silicon**, found by experiment (run a Metal compute pass in the
+  sandbox, add allowances until it works, remove every one that can be removed):
+  1. Opening one IOKit user client, the GPU device.
+  2. Looking up one Mach service, the system shader compiler. Needed only when shaders are
+     compiled at run time, which is what the installed `libds4` does (it calls Metal's
+     compile-from-source entry point and ships no precompiled shader library).
+  3. A readable working directory. A process that touches Metal reads its working
+     directory at start-up and dies silently if it cannot. `Confined` now always starts the
+     worker in its scratch directory.
+- **Verified**: `ntconfine`'s `TestDarwinGPU` runs a compute pass with a shader compiled from
+  source inside the sandbox, and shows other system services, `/etc` and TCP are still
+  refused with the GPU granted. Here, `TestConfinedWorkerIsBoxed` checks the worker starts
+  in its scratch directory.
+- **What it exposes**: the GPU driver, which is kernel code the worker can now call
+  directly; the shader compiler service; and the machine's GPU time and memory, which
+  nothing here limits. It does not expose the display, other devices, other services, or
+  the network. The reasoning is in `ntconfine/SECURITY.md` section 6.
+- **Not verified**:
+  - **A real model runtime in the box.** Only a small compute pass has run. Loading ds4 with
+    a real model inside the sandbox may need more (very large allocations, more threads) and
+    will also need the model file and `libds4` on the box's read paths.
+  - **Linux**, where it is not implemented at all: it needs the GPU driver's device nodes and
+    their ioctls. A box that asks for the GPU there does not start.
+  - **Intel Macs**, which have different GPU device classes.
+- **Shaders are recompiled on every run**, because the box cannot write Metal's shader cache.
 
 ## B8. The Claude Code driver
 

@@ -90,7 +90,7 @@ How access is decided:
   given are the whole of the protection. `Confined` adds the OS sandbox.
 
 Building the root module needs `ntconfine` checked out beside this repository on its
-`agent-egress` branch (`DECISIONS.md` B2). The MIT module does not.
+`agent-gpu` branch (`DECISIONS.md` B2). The MIT module does not.
 
 ## License
 

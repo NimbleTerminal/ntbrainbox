@@ -82,6 +82,7 @@ func (d *probeDriver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComp
 	got["topology"] = string(d.init.Topology)
 	got["home"], got["tmp"], got["workspace"] = d.init.Home, d.init.Tmp, d.init.Workspace
 	got["env"] = fmt.Sprint(len(os.Environ()))
+	got["cwd"], _ = os.Getwd()
 
 	set("home_write", os.WriteFile(filepath.Join(d.init.Home, "note.txt"), []byte("x"), 0o600), "ok")
 	if d.init.Workspace != "" {
@@ -286,6 +287,9 @@ func TestConfinedWorkerIsBoxed(t *testing.T) {
 	if got["home"] == f.workspace || strings.HasPrefix(got["home"], os.Getenv("HOME")+"/") && os.Getenv("HOME") != "" {
 		t.Errorf("the worker's home %q is not a private scratch directory", got["home"])
 	}
+	if got["cwd"] != got["home"] {
+		t.Errorf("the worker started in %q, want its scratch directory %q", got["cwd"], got["home"])
+	}
 	if got["env"] != "0" {
 		t.Errorf("the worker inherited %s environment variables", got["env"])
 	}
@@ -380,6 +384,14 @@ func TestBoxOptionsAreChecked(t *testing.T) {
 	}
 	if !contains(pol.ExecPaths, "/bin/sh") || !contains(pol.ExecPaths, "/usr/bin/true") || pol.ProxySocket != "/run/p.sock" {
 		t.Errorf("exec paths = %v, proxy socket %q", pol.ExecPaths, pol.ProxySocket)
+	}
+	if pol.GPU {
+		t.Error("a box that did not ask for the GPU got it")
+	}
+	gpu, err := (BoxOptions{WorkerPath: "/usr/bin/true", GPU: true}).policy(scratch)
+	must(t, err)
+	if !gpu.GPU || gpu.ProxySocket != "" {
+		t.Errorf("GPU box policy: gpu %v, proxy socket %q", gpu.GPU, gpu.ProxySocket)
 	}
 	ro, err := (BoxOptions{WorkerPath: "/usr/bin/true", Workspace: "/work", ReadOnlyWorkspace: true}).policy(scratch)
 	must(t, err)
