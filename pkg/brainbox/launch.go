@@ -35,6 +35,16 @@ type Worker interface {
 	Wait() error
 }
 
+// WorkerDirs is implemented by a [Worker] whose launcher decided where the
+// worker lives: the workspace it may use and the per-session scratch
+// directories that stand in for a home and a temporary directory. A session
+// passes them to the worker in its init frame, so the paths the sandbox
+// allows and the paths the driver uses cannot disagree. An empty string
+// leaves the session's own setting in place.
+type WorkerDirs interface {
+	Dirs() (workspace, home, tmp string)
+}
+
 // Direct returns a launcher that runs a driver inside the host process with
 // no sandbox. The harness the driver starts has the user's own rights, so
 // what the agent can touch is decided only by the tools it is given. Use it

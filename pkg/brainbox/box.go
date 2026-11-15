@@ -185,6 +185,18 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		MaxCostUSD:   cfg.Budget.MaxCostUSD,
 		Config:       cfg.Options,
 	}
+	if d, ok := w.(WorkerDirs); ok {
+		workspace, home, tmp := d.Dirs()
+		if workspace != "" {
+			init.Workspace = workspace
+		}
+		if home != "" {
+			init.Home = home
+		}
+		if tmp != "" {
+			init.Tmp = tmp
+		}
+	}
 	abort := func(err error) (*Session, error) {
 		s.cancel()
 		w.Kill()
