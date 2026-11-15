@@ -239,12 +239,32 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
   directly; the shader compiler service; and the machine's GPU time and memory, which
   nothing here limits. It does not expose the display, other devices, other services, or
   the network. The reasoning is in `ntconfine/SECURITY.md` section 6.
+- **Linux with the NVIDIA driver works, with a real model** (2026-11-15, on `dwarfspark`:
+  Linux 7.0 aarch64, NVIDIA GB10, Landlock ABI 8). `TestLiveConfinedDS4` loads the 87 GB
+  ds4 model in the box and runs a turn with a read-only tool call, an approved tool call
+  and a final answer: 25 s to load and 39 s for the turn, the same as unconfined.
+  - What `ntconfine` grants for it is listed in its `SECURITY.md` section 6: the driver's
+    device nodes, some of `/proc` and `/sys`, two files of the worker's own in `/proc`,
+    truncation, and one kind of socket.
+  - **The socket is the part to weigh.** CUDA creates a Unix sequenced-packet socket while
+    starting and fails if it cannot. On Linux 7.1 and later the worker can connect it to
+    nothing. On older kernels it can connect to any such socket with a path that file
+    permissions allow, because Landlock cannot refuse that before 7.1. Those sockets are
+    rare, and stream sockets stay refused. I allowed it on older kernels so that the GPU
+    works on today's kernels; refusing it there, as the proxy socket is, is a one-line
+    change if Evan prefers strict.
+  - What the host has to supply, beyond `GPU: true`: read access to the CUDA library
+    directory, `/etc/ld.so.cache`, `/usr/share/nvidia`, `libds4`'s directory and the
+    model; `WritePaths: ["/tmp/ds4.lock"]`, a lock `libds4` keeps at a fixed path; and the
+    worker flag `-no-run-lock`, because ds4go otherwise needs a lock file beside the
+    model, which the box has read-only. With that flag the host must make sure only one
+    process loads the model.
+  - **`BoxOptions.WritePaths`** was added for that lock file.
 - **Not verified**:
-  - **A real model runtime in the box.** Only a small compute pass has run. Loading ds4 with
-    a real model inside the sandbox may need more (very large allocations, more threads) and
-    will also need the model file and `libds4` on the box's read paths.
-  - **Linux**, where it is not implemented at all: it needs the GPU driver's device nodes and
-    their ioctls. A box that asks for the GPU there does not start.
+  - **ds4 in the box on macOS.** Only a small Metal compute pass has run there. ds4's Metal
+    backend does not start on this Mac at all, boxed or not, with either `libds4` build
+    tried (its shaders fail to compile on macOS 27.2), so that is ds4's to fix first.
+  - **Linux with other GPUs or on x86-64**, and other CUDA runtimes.
   - **Intel Macs**, which have different GPU device classes.
 - **Shaders are recompiled each time a worker starts**, because the box cannot write Metal's
   shader cache. That is once per process, not once per use, and for an engine opened once
@@ -293,9 +313,14 @@ What was built in `ntconfine`, on its branch `agent-egress` (not merged, not rel
 - This is the spec's `NetworkHostProxy` mode. `NetworkOffline` is `ntconfine`'s default and
   needs nothing.
 - Verified on macOS against the real sandbox. On Linux the seccomp part is verified in a
-  simulator; **the Landlock part has not been run on a Linux kernel** (no Linux was
-  available where it was written). `task test-sandbox-linux` in `ntconfine` must pass on a
-  kernel with Landlock ABI 9 (Linux 7.1) first.
+  simulator, and on a real Linux 7.0 kernel the policy is refused as designed (2026-11-15).
+  **The Landlock rule that pins the socket has not been run**: it needs Landlock ABI 9
+  (Linux 7.1), and no such kernel was available. `task test-sandbox-linux` in `ntconfine`
+  must pass on one first.
+- **Running `ntconfine` on Linux found a bug that hid on macOS**: every open with `O_TRUNC`
+  was refused, so an agent could not overwrite a file. `Policy.AllowTruncate` fixes it and
+  `Confined` sets it. Still refused on Linux for a boxed agent: the `chmod` family and
+  `kill`. Tools that need them (an installer, a process manager) will fail there.
 
 What research and experiments established (sources in `ntconfine/SECURITY.md` section 5
 and the session that wrote it):

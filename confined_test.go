@@ -379,6 +379,11 @@ func TestBoxOptionsAreChecked(t *testing.T) {
 	if pol.AllowUnsandboxed {
 		t.Error("the confined launcher's policy allows running unsandboxed")
 	}
+	extra, err := (BoxOptions{WorkerPath: "/usr/bin/true", WritePaths: []string{"/tmp/engine.lock"}}).policy(scratch)
+	must(t, err)
+	if len(extra.WritePaths) != 2 || !contains(extra.WritePaths, "/tmp/engine.lock") || !contains(extra.WritePaths, scratch) {
+		t.Errorf("extra write paths = %v", extra.WritePaths)
+	}
 	if !contains(pol.WritePaths, scratch) || !contains(pol.WritePaths, "/work") || len(pol.WritePaths) != 2 {
 		t.Errorf("write paths = %v", pol.WritePaths)
 	}

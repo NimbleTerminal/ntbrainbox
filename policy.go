@@ -49,6 +49,12 @@ type BoxOptions struct {
 	// be started by the agent, with the sandbox's rights.
 	ReadPaths []string
 	ExecPaths []string
+	// WritePaths add to what the worker may change, beyond its scratch
+	// directory and workspace. Everything listed is the agent's to modify
+	// or destroy. It exists for the odd file a runtime insists on writing
+	// in a fixed place, such as a lock file; name the file, not its
+	// directory.
+	WritePaths []string
 
 	// MaxProcesses, MaxOpenFiles and MaxAddressSpace override ntconfine's
 	// Linux resource limits when positive.
@@ -67,7 +73,7 @@ func (o BoxOptions) policy(scratch string) (ntconfine.Policy, error) {
 	}
 	pol := ntconfine.DefaultPolicy(o.WorkerPath, o.ReadPaths...)
 	pol.ExecPaths = append(pol.ExecPaths, o.ExecPaths...)
-	pol.WritePaths = []string{scratch}
+	pol.WritePaths = append([]string{scratch}, o.WritePaths...)
 	if o.Workspace != "" {
 		if !filepath.IsAbs(o.Workspace) {
 			return ntconfine.Policy{}, fmt.Errorf("ntbrainbox: workspace %q must be an absolute path", o.Workspace)

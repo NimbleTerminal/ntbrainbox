@@ -18,6 +18,7 @@ import (
 	"os"
 
 	ds4go "github.com/NimbleMarkets/ds4go"
+	"github.com/NimbleMarkets/ds4go/ds4api"
 
 	driver "nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/ds4"
 	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/worker"
@@ -29,6 +30,7 @@ func main() {
 	ctxSize := flag.Int("ctx", 8192, "session context size in tokens")
 	maxTokens := flag.Int("max-tokens", 0, "tokens allowed per assistant turn (0 for the driver's default)")
 	think := flag.Bool("think", false, "let the model reason before answering")
+	noRunLock := flag.Bool("no-run-lock", false, "do not take ds4go's lock file beside the model (for a box where the model's directory is read-only; the host must then make sure only one process loads the model)")
 	flag.Parse()
 	if *libPath == "" || *model == "" {
 		fmt.Fprintln(os.Stderr, "ntbrainbox-ds4-worker: -lib and -model are required")
@@ -39,6 +41,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	if *noRunLock {
+		// ds4go refuses to open a model unless it can create a lock file
+		// beside it, so that two processes do not load the same model. A
+		// boxed worker is given the model read-only and cannot.
+		ds4api.SetEngineOpenGuard(nil)
+	}
 	lib, err := ds4go.Load(*libPath)
 	if err != nil {
 		fail("load engine library", err)

@@ -200,7 +200,14 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	abort := func(err error) (*Session, error) {
 		s.cancel()
 		w.Kill()
-		_ = w.Wait()
+		// A worker that died before it was ready usually said why on its
+		// way out. Without that the caller has only "it exited".
+		if werr := w.Wait(); werr != nil {
+			var typed *StartError
+			if !errors.As(err, &typed) {
+				err = fmt.Errorf("%w (%v)", err, werr)
+			}
+		}
 		return nil, err
 	}
 
