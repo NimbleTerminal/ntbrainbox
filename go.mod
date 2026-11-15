@@ -15,8 +15,8 @@ require (
 // The MIT module lives in this repository and is not tagged yet.
 replace nimbleterminal.dev/ntbrainbox/pkg/brainbox => ./pkg/brainbox
 
-// Policy.ProxySocket and Policy.GPU are on ntconfine's agent-gpu branch (which
-// includes agent-egress), not in a release. Until they are, ntconfine must be
+// Policy.ProxySocket, GPU, AllowSignals and AllowMetadata are on ntconfine's
+// agent-workloads branch, not in a release. Until they are, ntconfine must be
 // checked out beside this repository on that branch. Remove both lines when a
 // release has them.
 replace nimbleterminal.dev/ntconfine => ../ntconfine
