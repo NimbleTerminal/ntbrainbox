@@ -122,17 +122,33 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 			tools = append(tools, map[string]any{"name": t.Name, "read_only": t.ReadOnly})
 		}
 		m["tools"] = tools
+		if len(f.Access) > 0 {
+			m["access"] = f.Access
+		}
+		if len(f.MCPServers) > 0 {
+			names := make([]string, 0, len(f.MCPServers))
+			for _, srv := range f.MCPServers {
+				names = append(names, srv.Name)
+			}
+			m["mcp_servers"] = names
+		}
 		if len(f.Config) > 0 {
 			m["config"] = f.Config
 		}
 	case *wire.Ready:
 		m["harness"], m["harness_version"], m["session"] = f.Harness, f.HarnessVersion, f.Session
 		m["capabilities"] = f.Capabilities
+		if len(f.Access) > 0 {
+			m["access"] = f.Access
+		}
 	case *wire.Prompt:
 		m["turn"] = f.Turn
 		sized(m, "text", f.Text, a.opts.Content)
 		m["attachments"] = len(f.Attachments)
 		m["structured_output"] = len(f.OutputSchema) > 0
+		if f.Tools != nil {
+			m["only_tools"] = *f.Tools
+		}
 	case *wire.Cancel:
 		m["turn"] = f.Turn
 	case *wire.Close:

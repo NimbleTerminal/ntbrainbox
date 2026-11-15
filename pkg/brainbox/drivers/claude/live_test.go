@@ -8,6 +8,8 @@ package claude_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -72,6 +74,12 @@ func TestLiveToolsAndApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	var log []string
+	var trace []string // every frame, shown only if the test fails
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("full frame trace (%d frames):\n%s", len(trace), strings.Join(trace, "\n"))
+		}
+	})
 	var text strings.Builder
 	approvals := 0
 	deadline := time.After(2 * time.Minute)
@@ -81,6 +89,11 @@ func TestLiveToolsAndApproval(t *testing.T) {
 		case f = <-s.Events():
 		case <-deadline:
 			t.Fatalf("timed out; saw: %v", log)
+		}
+		if b, err := wire.Encode(f); err == nil {
+			trace = append(trace, strings.TrimSpace(string(b)))
+		} else {
+			trace = append(trace, fmt.Sprintf("%#v", f))
 		}
 		switch f := f.(type) {
 		case *wire.TextDelta:
@@ -122,6 +135,46 @@ func TestLiveToolsAndApproval(t *testing.T) {
 			}
 			if !strings.Contains(strings.ToLower(text.String()), "done") || text.String() != f.Text {
 				t.Errorf("streamed text %q, final text %q", text.String(), f.Text)
+			}
+			return
+		}
+	}
+}
+
+// Every access category maps onto tool names that the installed CLI really
+// has. If a CLI update renames one, the driver reports it and this fails.
+func TestLiveAccessCategoriesExist(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	s, err := brainbox.Start(ctx, brainbox.Config{
+		Launcher:  brainbox.Direct(claude.New(claude.Options{})),
+		Workspace: t.TempDir(),
+		Model:     "haiku",
+		Access:    wire.AllAccess,
+		// Asking for tools is not using them: this turn calls none.
+		Budget: brainbox.Budget{MaxToolCallsPerTurn: 1},
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer s.Close()
+	// Everything but subagents, which this driver does not enable yet.
+	want := []wire.Access{wire.AccessReadFiles, wire.AccessWriteFiles, wire.AccessRunCommands, wire.AccessFetch, wire.AccessWebSearch}
+	if got := s.Ready().Access; !slices.Equal(got, want) {
+		t.Errorf("enabled access = %v, want %v", got, want)
+	}
+	if _, err := s.Prompt(context.Background(), brainbox.Prompt{Text: "Reply with exactly: ok. Do not use any tools."}); err != nil {
+		t.Fatal(err)
+	}
+	for f := range s.Events() {
+		switch f := f.(type) {
+		case *wire.Error:
+			t.Errorf("error frame: %+v", f)
+		case *wire.Tool:
+			t.Errorf("unexpected tool call: %+v", f)
+		case *wire.TurnComplete:
+			if f.Status != wire.StatusSuccess {
+				t.Errorf("turn = %+v", f)
 			}
 			return
 		}

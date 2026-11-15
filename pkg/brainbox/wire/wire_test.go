@@ -20,11 +20,16 @@ import (
 func sampleFrames() []Frame {
 	return []Frame{
 		&Init{Protocol: ProtocolVersion, Topology: TopologyDirect, Workspace: "/w", Home: "/h", Tmp: "/t", Model: "m",
-			SystemPrompt: "be brief", Resume: "sess-1", Config: map[string]string{"k": "v"},
+			SystemPrompt: "be brief", Resume: "sess-1", Config: map[string]string{"k": "v"}, MaxCostUSD: 1.5,
+			Access: []Access{AccessReadFiles, AccessRunCommands},
+			MCPServers: []MCPServer{
+				{Name: "docs", Command: "/usr/bin/docs-mcp", Args: []string{"--stdio"}, Env: map[string]string{"A": "b"}},
+				{Name: "web", URL: "https://example.com/mcp", Headers: map[string]string{"X-K": "v"}}},
 			Tools: []ToolSpec{{Name: "chart.zoom", Title: "Zoom", Description: "Zoom the chart.",
 				InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}}},
 		&Prompt{Turn: "t1", Text: "hi", Attachments: []Attachment{{MediaType: "image/png", Data: []byte{0, 1, 2, 255}, Name: "a.png"}},
-			OutputSchema: json.RawMessage(`{"type":"object"}`)},
+			OutputSchema: json.RawMessage(`{"type":"object"}`), Tools: &[]string{"chart.zoom"}},
+		&Prompt{Turn: "t2", Text: "no tools this turn", Tools: &[]string{}},
 		&Cancel{Turn: "t1"},
 		&HostToolResponse{ID: "h1", Result: json.RawMessage(`{"ok":true}`)},
 		&HostToolResponse{ID: "h2", Error: "no such series"},
@@ -32,7 +37,7 @@ func sampleFrames() []Frame {
 		&ApprovalDecision{ID: "a2", Decision: DecisionDeny, Message: "not now"},
 		&Close{},
 		&Ready{Protocol: ProtocolVersion, Harness: "example", HarnessVersion: "1.2", Session: "sess-1", Model: "m",
-			Capabilities: []string{CapResume, CapUsage}},
+			Capabilities: []string{CapResume, CapUsage}, Access: []Access{AccessReadFiles}},
 		&Status{Turn: "t1", Phase: PhaseThinking, ThinkingTokens: 50},
 		&ThoughtDelta{Turn: "t1", Text: "hmm"},
 		&TextDelta{Turn: "t1", Message: "m1", Text: "hello"},
@@ -85,11 +90,14 @@ func TestEveryFrameTypeRoundTrips(t *testing.T) {
 // These strings are the wire format. Changing one is a protocol change.
 func TestGoldenEncoding(t *testing.T) {
 	for want, f := range map[string]Frame{
-		`{"type":"close"}`:                                                                                   &Close{},
-		`{"type":"cancel","turn":"t1"}`:                                                                      &Cancel{Turn: "t1"},
-		`{"type":"text_delta","turn":"t1","message":"m","text":"hi"}`:                                        &TextDelta{Turn: "t1", Message: "m", Text: "hi"},
-		`{"type":"approval_decision","id":"a1","decision":"allow_session"}`:                                  &ApprovalDecision{ID: "a1", Decision: DecisionAllowSession},
-		`{"type":"host_tool_request","id":"h1","turn":"t1","name":"chart.zoom","args":{"to":"b"}}`:           &HostToolRequest{ID: "h1", Turn: "t1", Name: "chart.zoom", Args: json.RawMessage(`{"to":"b"}`)},
+		`{"type":"close"}`:                                                                         &Close{},
+		`{"type":"cancel","turn":"t1"}`:                                                            &Cancel{Turn: "t1"},
+		`{"type":"text_delta","turn":"t1","message":"m","text":"hi"}`:                              &TextDelta{Turn: "t1", Message: "m", Text: "hi"},
+		`{"type":"approval_decision","id":"a1","decision":"allow_session"}`:                        &ApprovalDecision{ID: "a1", Decision: DecisionAllowSession},
+		`{"type":"host_tool_request","id":"h1","turn":"t1","name":"chart.zoom","args":{"to":"b"}}`: &HostToolRequest{ID: "h1", Turn: "t1", Name: "chart.zoom", Args: json.RawMessage(`{"to":"b"}`)},
+		// "No tools this turn" and "all tools" must not look alike on the wire.
+		`{"type":"prompt","turn":"t1","text":"hi","tools":[]}`:                                               &Prompt{Turn: "t1", Text: "hi", Tools: &[]string{}},
+		`{"type":"prompt","turn":"t1","text":"hi"}`:                                                          &Prompt{Turn: "t1", Text: "hi"},
 		`{"type":"turn_complete","turn":"t1","status":"cancelled"}`:                                          &TurnComplete{Turn: "t1", Status: StatusCancelled},
 		`{"type":"init","protocol":1,"topology":"split_box"}`:                                                &Init{Protocol: 1, Topology: TopologySplitBox},
 		`{"type":"tool","turn":"t1","id":"c1","name":"bash","phase":"started","args":{"command":"go test"}}`: &Tool{Turn: "t1", ID: "c1", Name: "bash", Phase: ToolStarted, Args: json.RawMessage(`{"command":"go test"}`)},

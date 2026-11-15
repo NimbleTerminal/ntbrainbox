@@ -92,6 +92,39 @@ type ToolSpec struct {
 	ReadOnly bool `json:"read_only,omitempty"`
 }
 
+// Access names a kind of thing a harness can do with its own tools, apart
+// from the host-bridged tools. The categories are the same for every
+// harness; each driver maps them onto whatever tools its harness has. A
+// harness is given none of them unless the host grants it.
+type Access string
+
+// Access categories.
+const (
+	AccessReadFiles   Access = "read_files"   // read and search files in the workspace
+	AccessWriteFiles  Access = "write_files"  // create and edit files in the workspace
+	AccessRunCommands Access = "run_commands" // run shell commands
+	AccessFetch       Access = "fetch"        // fetch a URL the agent chooses
+	AccessWebSearch   Access = "web_search"   // search the web
+	AccessSubagents   Access = "subagents"    // start further agents of its own
+)
+
+// AllAccess lists every access category.
+var AllAccess = []Access{AccessReadFiles, AccessWriteFiles, AccessRunCommands, AccessFetch, AccessWebSearch, AccessSubagents}
+
+// MCPServer is an external MCP server the host grants the agent, beyond the
+// host-bridged tools. Set Command for a server the worker starts and talks
+// to over stdio, or URL for one it reaches over HTTP; not both. A server
+// started by command runs wherever the worker runs, with the worker's rights.
+type MCPServer struct {
+	// Name identifies the server: lower-case letters, digits and underscores.
+	Name    string            `json:"name"`
+	Command string            `json:"command,omitempty"`
+	Args    []string          `json:"args,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
 // Init is the first frame the host sends. The worker answers with [Ready]
 // or [Error].
 type Init struct {
@@ -114,6 +147,14 @@ type Init struct {
 	Resume string `json:"resume,omitempty"`
 	// Tools are the host-bridged tools the agent may call.
 	Tools []ToolSpec `json:"tools,omitempty"`
+	// Access grants the harness use of its own tools, by category. Absent
+	// means none: the agent has only the host-bridged tools. A category the
+	// harness has no tools for is simply not available; [Ready.Access] says
+	// what was actually enabled.
+	Access []Access `json:"access,omitempty"`
+	// MCPServers grants external MCP servers. A worker that cannot provide
+	// one of them must refuse to start rather than run without it.
+	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
 	// MaxCostUSD, when positive, is the most this worker may spend. The
 	// host enforces its own budget between turns; a driver whose harness
 	// can stop mid-turn on cost should apply this too.
@@ -140,6 +181,11 @@ type Prompt struct {
 	// OutputSchema, when set, asks for a final answer matching this JSON
 	// Schema, returned in [TurnComplete.Output].
 	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
+	// Tools, when present, narrows the host-bridged tools offered for this
+	// turn to the named ones; an empty list offers none. Absent offers all
+	// of them. It can only narrow: a name not in [Init.Tools] is ignored.
+	// Needs [CapToolSelection].
+	Tools *[]string `json:"tools,omitempty"`
 }
 
 // Cancel aborts a turn. The worker stops the turn, cleans up anything it
@@ -193,6 +239,9 @@ type Ready struct {
 	Model   string `json:"model,omitempty"`
 	// Capabilities lists optional features this worker supports.
 	Capabilities []string `json:"capabilities,omitempty"`
+	// Access lists the access categories the worker enabled: those the host
+	// granted that the harness has tools for.
+	Access []Access `json:"access,omitempty"`
 }
 
 // Capabilities a worker may list in [Ready].
@@ -202,6 +251,8 @@ const (
 	CapStructuredOutput = "structured_output" // honors Prompt.OutputSchema
 	CapAttachments      = "attachments"       // honors Prompt.Attachments
 	CapUsage            = "usage"             // TurnComplete carries usage and cost
+	CapToolSelection    = "tool_selection"    // honors Prompt.Tools
+	CapMCPServers       = "mcp_servers"       // honors Init.MCPServers
 )
 
 // Status is a progress hint for a status line. It carries no content.
@@ -344,6 +395,7 @@ const (
 	ErrInternal         ErrorKind = "internal"          // the driver or harness failed
 	ErrBusy             ErrorKind = "busy"              // a prompt arrived while a turn was running
 	ErrBudget           ErrorKind = "budget"            // a spending or turn limit was reached
+	ErrUnsupported      ErrorKind = "unsupported"       // the worker cannot do what was asked
 )
 
 // Error reports a problem that is not the outcome of a turn. Sent in place

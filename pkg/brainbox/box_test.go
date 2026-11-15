@@ -386,6 +386,66 @@ func TestCancelEndsTheTurnAndWithdrawsItsApproval(t *testing.T) {
 	}
 }
 
+func TestAccessGrantsReachTheWorkerAndDefaultToNone(t *testing.T) {
+	d := &fakeDriver{}
+	start(t, d, Config{})
+	if d.init.Access != nil || d.init.MCPServers != nil || d.init.Tools != nil {
+		t.Errorf("a default session granted something: access %v, servers %v, tools %v", d.init.Access, d.init.MCPServers, d.init.Tools)
+	}
+
+	d = &fakeDriver{start: func(_ context.Context, init *wire.Init) (*wire.Ready, error) {
+		// This harness has file tools but nothing for the web.
+		return &wire.Ready{Harness: "fake", Access: []wire.Access{wire.AccessReadFiles}}, nil
+	}}
+	s := start(t, d, Config{
+		Access:     []wire.Access{wire.AccessReadFiles, wire.AccessWebSearch},
+		MCPServers: []wire.MCPServer{{Name: "docs", Command: "/bin/docs"}},
+	})
+	if len(d.init.Access) != 2 || len(d.init.MCPServers) != 1 || d.init.MCPServers[0].Command != "/bin/docs" {
+		t.Errorf("worker saw access %v, servers %+v", d.init.Access, d.init.MCPServers)
+	}
+	// The session reports what was enabled, not what was asked for.
+	if got := s.Ready().Access; len(got) != 1 || got[0] != wire.AccessReadFiles {
+		t.Errorf("enabled access = %v", got)
+	}
+}
+
+func TestPerTurnToolNarrowing(t *testing.T) {
+	var seen []*[]string
+	var mu sync.Mutex
+	prompted := func(_ context.Context, p *wire.Prompt, _ worker.Host) *wire.TurnComplete {
+		mu.Lock()
+		seen = append(seen, p.Tools)
+		mu.Unlock()
+		return &wire.TurnComplete{}
+	}
+	// A worker that cannot narrow must not be handed a narrowed turn: it
+	// would run it with every tool.
+	plain := start(t, &fakeDriver{prompt: prompted}, Config{})
+	if _, err := plain.Prompt(context.Background(), Prompt{Text: "x", OnlyTools: []string{"chart.zoom"}}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("narrowed prompt to a worker without tool_selection: %v", err)
+	}
+	if st := plain.Stats(); st.Turns != 0 || len(seen) != 0 {
+		t.Errorf("the refused prompt still ran: %d turns, driver saw %d", st.Turns, len(seen))
+	}
+
+	able := &fakeDriver{prompt: prompted, start: func(context.Context, *wire.Init) (*wire.Ready, error) {
+		return &wire.Ready{Harness: "fake", Capabilities: []string{wire.CapToolSelection}}, nil
+	}}
+	s := start(t, able, Config{})
+	for _, p := range []Prompt{{Text: "all"}, {Text: "one", OnlyTools: []string{"chart.zoom"}}, {Text: "none", OnlyTools: []string{}}} {
+		if _, err := s.Prompt(context.Background(), p); err != nil {
+			t.Fatal(err)
+		}
+		nextOf[*wire.TurnComplete](t, s)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 3 || seen[0] != nil || seen[1] == nil || len(*seen[1]) != 1 || seen[2] == nil || len(*seen[2]) != 0 {
+		t.Errorf("worker saw tool lists %v; want all (absent), one, and none (present but empty)", seen)
+	}
+}
+
 func TestSecondPromptDuringATurnIsRefused(t *testing.T) {
 	release := make(chan struct{})
 	d := &fakeDriver{prompt: func(context.Context, *wire.Prompt, worker.Host) *wire.TurnComplete {

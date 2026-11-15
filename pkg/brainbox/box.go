@@ -57,6 +57,14 @@ type Config struct {
 	Resume string
 	// Tools are the host-bridged tools the agent may call. Nil means none.
 	Tools *HostTools
+	// Access grants the harness use of its own tools, by category. Empty
+	// means none, which is the default: the agent can then only do what the
+	// host's tools let it. In a direct session, write_files and
+	// run_commands give the agent the user's own rights, limited only by
+	// approvals.
+	Access []wire.Access
+	// MCPServers grants external MCP servers to the agent.
+	MCPServers []wire.MCPServer
 	// Options are driver-specific settings, passed through untouched.
 	Options map[string]string
 	// Approve, when set, answers approval requests. When nil they arrive
@@ -101,7 +109,17 @@ type Prompt struct {
 	// OutputSchema, when set, asks for a final answer matching this JSON
 	// Schema. Check the worker's capabilities first.
 	OutputSchema json.RawMessage
+	// OnlyTools, when non-nil, narrows the host tools offered for this turn
+	// to the named ones; an empty, non-nil slice offers none. Fewer tools
+	// means less for the model to read and less it can do. It needs the
+	// tool_selection capability: without it Prompt returns ErrUnsupported
+	// rather than run the turn with every tool.
+	OnlyTools []string
 }
+
+// ErrUnsupported is returned when the worker lacks a capability the call
+// depends on and running without it would be less safe than not running.
+var ErrUnsupported = errors.New("brainbox: not supported by this worker")
 
 // Session is one conversation with an agent worker. It belongs to the
 // process that started it and is never moved or shared.
@@ -162,6 +180,8 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 		SystemPrompt: cfg.SystemPrompt,
 		Resume:       cfg.Resume,
 		Tools:        cfg.Tools.Specs(),
+		Access:       cfg.Access,
+		MCPServers:   cfg.MCPServers,
 		MaxCostUSD:   cfg.Budget.MaxCostUSD,
 		Config:       cfg.Options,
 	}
@@ -273,6 +293,13 @@ func (s *Session) Prompt(ctx context.Context, p Prompt) (turn string, err error)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	var only *[]string
+	if p.OnlyTools != nil {
+		if !s.Has(wire.CapToolSelection) {
+			return "", fmt.Errorf("%w: per-turn tool selection", ErrUnsupported)
+		}
+		only = &p.OnlyTools
+	}
 	s.mu.Lock()
 	if limit, ok := s.meter.admit(); !ok {
 		s.mu.Unlock()
@@ -286,7 +313,7 @@ func (s *Session) Prompt(ctx context.Context, p Prompt) (turn string, err error)
 		s.meter.turnTimer[turn] = time.AfterFunc(d, func() { s.overBudget(turn, LimitTurnTime) })
 	}
 	s.mu.Unlock()
-	err = s.write(&wire.Prompt{Turn: turn, Text: p.Text, Attachments: p.Attachments, OutputSchema: p.OutputSchema})
+	err = s.write(&wire.Prompt{Turn: turn, Text: p.Text, Attachments: p.Attachments, OutputSchema: p.OutputSchema, Tools: only})
 	if err != nil {
 		return "", fmt.Errorf("brainbox: send prompt: %w", err)
 	}

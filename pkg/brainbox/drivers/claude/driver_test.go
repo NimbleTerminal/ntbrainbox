@@ -508,6 +508,27 @@ func TestStartFailures(t *testing.T) {
 			t.Errorf("error = %v", se)
 		}
 	})
+	t.Run("MCP server grants that cannot be honored", func(t *testing.T) {
+		tools := brainbox.NewHostTools()
+		_ = tools.Register(wire.ToolSpec{Name: "chart.zoom", Description: "d"},
+			func(context.Context, json.RawMessage) (any, error) { return nil, nil })
+		for name, srv := range map[string]wire.MCPServer{
+			"no transport":        {Name: "docs"},
+			"both transports":     {Name: "docs", Command: "/bin/x", URL: "https://example.com"},
+			"bad name":            {Name: "My Docs", Command: "/bin/x"},
+			"shadows a host tool": {Name: "chart", Command: "/bin/x"},
+		} {
+			d, r := fakeDriver(t, "01-text-oneshot", runOpts{})
+			se := startErr(t, d, brainbox.Config{Tools: tools, MCPServers: []wire.MCPServer{srv}})
+			if se.Kind != wire.ErrUnsupported {
+				t.Errorf("%s: error = %v, want kind unsupported", name, se)
+			}
+			if _, err := os.Stat(r.pidPath); err == nil {
+				t.Errorf("%s: the CLI was launched anyway", name)
+			}
+		}
+	})
+
 	t.Run("tool names that collide", func(t *testing.T) {
 		tools := brainbox.NewHostTools()
 		h := func(context.Context, json.RawMessage) (any, error) { return nil, nil }
@@ -582,6 +603,49 @@ func TestLaunchArguments(t *testing.T) {
 			"--session-id", r.s.Ready().Session)
 		if got := r.argv(); !slices.Equal(got, want) {
 			t.Errorf("argv:\n got %q\nwant %q", got, want)
+		}
+	})
+
+	t.Run("access categories and granted MCP servers", func(t *testing.T) {
+		tools := brainbox.NewHostTools()
+		h := func(context.Context, json.RawMessage) (any, error) { return nil, nil }
+		if err := tools.Register(wire.ToolSpec{Name: "chart.zoom", Description: "d"}, h); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "01-text-oneshot", runOpts{tools: tools, cfg: brainbox.Config{
+			// Given out of order and with a repeat: the launch is the same.
+			// Subagents is asked for too; this driver does not enable it.
+			Access: []wire.Access{wire.AccessWebSearch, wire.AccessSubagents, wire.AccessReadFiles, wire.AccessReadFiles},
+			MCPServers: []wire.MCPServer{
+				{Name: "docs", Command: "/usr/bin/docs-mcp", Args: []string{"--stdio"}, Env: map[string]string{"K": "v"}},
+				{Name: "tracker", URL: "https://example.com/mcp", Headers: map[string]string{"X-Team": "nt"}},
+			},
+			Options: map[string]string{ConfigBuiltinTools: " Monitor , Read "},
+		}})
+		want := append(slices.Clone(base), "--tools", "Read,Grep,Glob,WebSearch,Monitor",
+			"--mcp-config", `{"mcpServers":{"chart":{"name":"chart","type":"sdk"},`+
+				`"docs":{"args":["--stdio"],"command":"/usr/bin/docs-mcp","env":{"K":"v"},"type":"stdio"},`+
+				`"tracker":{"headers":{"X-Team":"nt"},"type":"http","url":"https://example.com/mcp"}}}`,
+			"--session-id", r.s.Ready().Session)
+		got := r.argv()
+		if !slices.Equal(got, want) {
+			t.Errorf("argv:\n got %q\nwant %q", got, want)
+		}
+		// Nothing from the granted servers or the CLI's own tools is
+		// pre-approved: every such call asks.
+		if slices.Contains(got, "--allowedTools") {
+			t.Errorf("a grant pre-approved something: %q", got)
+		}
+		if ready := r.s.Ready(); !slices.Equal(ready.Access, []wire.Access{wire.AccessReadFiles, wire.AccessWebSearch}) || !r.s.Has(wire.CapMCPServers) {
+			t.Errorf("ready access = %v, capabilities %v", ready.Access, ready.Capabilities)
+		}
+		// The recorded CLI offered none of those tools. The driver must say
+		// so rather than let the session believe it has them.
+		r.prompt("hi")
+		frames, _ := r.turn()
+		errs := of[*wire.Error](frames)
+		if len(errs) != 1 || errs[0].Kind != wire.ErrToolsUnavailable || !strings.Contains(errs[0].Message, "Read, Grep, Glob, WebSearch, Monitor") {
+			t.Errorf("error frames = %+v", errs)
 		}
 	})
 

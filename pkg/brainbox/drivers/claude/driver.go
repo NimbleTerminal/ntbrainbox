@@ -23,6 +23,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,6 +56,10 @@ type Driver struct {
 	opts  Options
 	host  worker.Host
 	tools *toolTable
+	// builtin is the CLI's own tools this session asked for, and access the
+	// categories they came from.
+	builtin []string
+	access  []wire.Access
 
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
@@ -181,10 +186,12 @@ func (d *Driver) Start(ctx context.Context, init *wire.Init, host worker.Host) (
 	if err != nil {
 		return nil, err
 	}
-	args, err := launch{init: init, tools: tools, sessionID: sessionID}.args()
+	l := launch{init: init, tools: tools, sessionID: sessionID}
+	args, err := l.args()
 	if err != nil {
-		return nil, err
+		return nil, &worker.Error{Kind: wire.ErrUnsupported, Message: err.Error()}
 	}
+	d.builtin, d.access = l.builtinTools()
 	if init.Resume != "" {
 		sessionID = init.Resume
 	}
@@ -246,7 +253,8 @@ func (d *Driver) Start(ctx context.Context, init *wire.Init, host worker.Host) (
 		HarnessVersion: version,
 		Session:        sessionID,
 		Model:          init.Model,
-		Capabilities:   []string{wire.CapResume, wire.CapThoughts, wire.CapUsage},
+		Capabilities:   []string{wire.CapResume, wire.CapThoughts, wire.CapUsage, wire.CapMCPServers},
+		Access:         d.access,
 	}, nil
 }
 
@@ -531,15 +539,30 @@ func (d *Driver) toolFrameName(cliName string) (string, bool) {
 func (d *Driver) onTurnMessage(turn string, m proto.Message, streamed map[string]bool, toolNames map[string]string) *wire.TurnComplete {
 	switch m := m.(type) {
 	case *proto.SystemInit:
+		// The CLI says nothing when a tool server fails or a tool name is
+		// not one it knows. Say it for it, once.
+		d.mu.Lock()
+		first := !d.warned
+		d.warned = true
+		d.mu.Unlock()
+		if !first {
+			break
+		}
 		for _, s := range m.MCPServers {
-			d.mu.Lock()
-			warn := s.Status == "failed" && !d.warned
-			d.warned = d.warned || warn
-			d.mu.Unlock()
-			if warn {
+			if s.Status == "failed" {
 				d.host.Emit(&wire.Error{Kind: wire.ErrToolsUnavailable,
 					Message: "tool server " + s.Name + " did not connect; the agent has none of its tools"})
 			}
+		}
+		var missing []string
+		for _, name := range d.builtin {
+			if !slices.Contains(m.Tools, name) {
+				missing = append(missing, name)
+			}
+		}
+		if len(missing) > 0 {
+			d.host.Emit(&wire.Error{Kind: wire.ErrToolsUnavailable,
+				Message: "this version of the CLI does not have the tools: " + strings.Join(missing, ", ")})
 		}
 
 	case *proto.SystemStatus:

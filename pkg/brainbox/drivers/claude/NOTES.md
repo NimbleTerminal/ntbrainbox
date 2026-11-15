@@ -233,6 +233,30 @@ The official SDKs can serve MCP tools without any HTTP server. Verified in
 - Cost varies run to run with prompt caching, so a cap near the cost of one turn is not a
   reliable way to stop exactly there.
 
+### 1.12 The CLI's own tools, and what subagents change
+
+Probed on 2.1.325 with `--tools <names>` and the `tools` list of `system/init`. None of this
+is in a recording; it is from direct runs.
+
+- `--tools "A,B"` enables exactly those built-in tools. **A name the CLI does not know is
+  dropped without any message** (`--tools "Read,NoSuchTool"` gives `["Read"]`). The driver
+  compares the first turn's tool list with what it asked for and reports the difference.
+- Names that exist: `Read`, `Grep`, `Glob`, `Edit`, `Write`, `NotebookEdit`, `Bash`,
+  `WebFetch`, `WebSearch`, `Task`. (`--tools default` lists more: `Monitor`, `ToolSearch`,
+  the `Cron*` tools, `Workflow` and others. `Grep`, `Glob` and `WebFetch` are not in the
+  default list but are enabled when named.)
+- **Enabling `Task` removes `WebFetch` from the agent.** With both named, `init.tools` has
+  `Task` and no `WebFetch`; the CLI routes fetching through a `web-fetch` subagent instead.
+- **A subagent appears to get only the tools the session was given.** With `--tools "Task"`
+  alone and every permission prompt auto-denied, a `general-purpose` subagent asked to run a
+  shell command and fetch a URL attempted neither and said its only tool was `Agent`. This
+  is one run and partly the agent's own account, so treat it as an indication, not a proof.
+- **A subagent runs in the background and ends in a second `result`.** One prompt produced
+  a `result`, then later a new `system/init` and another `result` when the subagent
+  finished. The driver ends a turn at the first `result`, so a late one could be mistaken
+  for the end of the next prompt's turn. The SDKs correlate these with message uuids.
+  **Until the driver does the same it does not enable the subagents category.**
+
 ---
 
 ## 2. The Claude Agent SDK
