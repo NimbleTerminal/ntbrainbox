@@ -2,7 +2,7 @@
 
 <!--
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
-SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 -->
 
 Everything in section 1 was observed on **Claude Code 2.1.325** (macOS, arm64, claude.ai login)

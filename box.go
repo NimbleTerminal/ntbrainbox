@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Neomantra Corp. All rights reserved.
-// SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 
 // Package ntbrainbox runs an AI agent harness as a worker and gives the host
 // one way to talk to it, whichever harness it is and wherever it runs.

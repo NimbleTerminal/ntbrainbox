@@ -2,13 +2,13 @@
 
 <!--
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
-SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 -->
 
 A Go library that runs an AI agent harness as a worker and gives the host one way to talk to
 it, whichever harness it is and wherever it runs.
 
-**Status: early. Private, unlicensed, not for use yet.** The protocol, the session, host
+**Status: early and private; not for use yet.** The protocol, the session, host
 tools and one driver work unconfined. Confinement on `ntconfine` is not built yet. See
 `DECISIONS.md` B1 for the exact state.
 
@@ -47,6 +47,14 @@ How access is decided:
 - A driver gives the agent none of its harness's own tools unless the host opts in.
 - `Direct` runs with no sandbox: the harness has the user's own rights, so the tools it is
   given are the whole of the protection.
+
+## License
+
+Dual-licensed: `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception (see
+[`LICENSE`](LICENSE)), or a commercial license from Neomantra Corp. (see
+[`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)).
+
+## Development
 
 ```
 task check    # format, vet, tests with the race detector

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Neomantra Corp. All rights reserved.
-// SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 
 // Package proto holds the types and parser for Claude Code's stream-json
 // protocol, as spoken by `claude -p --input-format stream-json

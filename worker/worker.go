@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Neomantra Corp. All rights reserved.
-// SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 
 // Package worker is the worker side of the protocol in package wire. A
 // [Driver] adapts one agent harness; [Serve] runs a driver against a frame

@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Neomantra Corp. All rights reserved.
-// SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+// SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 
 package ntbrainbox
 
@@ -13,14 +13,13 @@ import (
 
 const (
 	copyrightLine = "Copyright (c) 2026 Neomantra Corp. All rights reserved."
-	// spdxExpr is a placeholder until a license is chosen (DECISIONS.md D1).
-	// Changing the license is this constant plus one search-and-replace.
-	spdxExpr = "SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD"
+	// spdxExpr is the one license expression every file carries (DECISIONS.md B2).
+	spdxExpr = "SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial"
 )
 
 // Every file we author carries the copyright line and the one SPDX
-// expression. JSON has no comments, and recordings are data, so those are
-// exempt.
+// expression. JSON has no comments, recordings are data, and the license
+// texts speak for themselves, so those are exempt.
 func TestSPDXHeaders(t *testing.T) {
 	checked := 0
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
@@ -31,6 +30,9 @@ func TestSPDXHeaders(t *testing.T) {
 			if name := d.Name(); name == ".git" || name == "testdata" {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), "LICENSE") {
 			return nil
 		}
 		switch filepath.Ext(path) {

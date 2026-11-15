@@ -2,7 +2,7 @@
 
 <!--
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
-SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 -->
 
 Deliberate design decisions, and where the build departs from the project specification
@@ -40,15 +40,28 @@ checked against the real CLI by an opt-in test (`go test -tags live ./drivers/cl
 
 ## B2. License and visibility
 
-- No license chosen. Every file carries `SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD`,
-  checked by a test, so the real expression goes in with one search-and-replace.
-- For reference: `ntconfine` and `ntmediabox` are AGPL-3.0 with a linking exception, or
-  commercial. `ntconfine/pkg/confine` (the client that drives an external `ntconfine-stage`)
-  is MIT.
-- **Nothing built so far imports `ntconfine`.** The protocol, session, host tools, worker
-  framework and the direct launcher have no confinement dependency, which is what makes
-  decision 2 above possible. The confined launcher should live in its own package and use
-  the MIT client, so importing ntbrainbox without it pulls in no AGPL code.
+- **Decision** (Evan, 2026-11-15): dual-licensed, the same structure as `ntconfine` and
+  `ntmediabox`: `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception, or a
+  Neomantra commercial license. Every file carries
+  `SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial`,
+  checked by `TestSPDXHeaders`.
+- `LICENSE` and `LICENSE-COMMERCIAL.md` are `ntmediabox`'s texts with the module name changed
+  and the lists of example MIT modules replaced by `ntbridles`. **They have not had legal
+  review as texts for this module.**
+- The linking exception is what lets MIT `ntbridles` import this module: it covers MIT
+  modules published by NimbleTerminal, for local CLI and desktop use. Hosted or closed-source
+  use of anything that links ntbrainbox needs AGPL compliance or a commercial license.
+- **Not done, and different from the neighbors**:
+  - There is no MIT sub-module. `ntconfine` and `ntmediabox` each publish their wire types
+    and client as a separate MIT module (`pkg/confine`, `pkg/mediabox`). Here the `wire`
+    frames and the `worker` framework are under the dual license, so a Go worker or driver
+    written by a third party is covered by it. A worker in another language that only
+    speaks the JSON protocol links nothing. Whether `wire` (and `worker`) should be MIT is
+    Evan's call.
+  - There is no `license.go` honor-gate (`CheckCommercialLicense`). The neighbors' version
+    lives in `ntconfine`'s root module, which this module does not import yet.
+- Nothing built so far imports `ntconfine`. The confined launcher should live in its own
+  package, so the unconfined mode never pulls it in.
 - The repository stays private and untagged until Evan decides.
 
 ## B3. NDJSON, not Protobuf
