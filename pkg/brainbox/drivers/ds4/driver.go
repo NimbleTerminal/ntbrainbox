@@ -59,12 +59,14 @@ type Options struct {
 	// ContextSize overrides [DefaultContextSize].
 	ContextSize int
 	// ThinkMode sets how much the model reasons before answering. The zero
-	// value is the engine's default.
+	// value is ds4go.ThinkNone: answer directly, with no reasoning pass.
 	ThinkMode ds4go.ThinkMode
 	// MaxRounds overrides [DefaultMaxRounds].
 	MaxRounds int
 	// Generate sets sampling for each assistant turn. A zero MaxTokens means
-	// [DefaultMaxTokens]. Its Context is ignored: the turn's own is used.
+	// [DefaultMaxTokens]. Its Context, StopOnEOS and ThinkMode are set by the
+	// driver: the turn's own context, stop at end of answer, and ThinkMode
+	// above.
 	Generate ds4go.GenerateOptions
 	// CompleteFunc replaces generation with a function, as ds4go.ToolLoop
 	// allows. It is for tests and for scripted runs on ds4go's mock engine.
@@ -213,6 +215,10 @@ func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete 
 
 	gen := d.opts.Generate
 	gen.Context = ctx
+	// A turn ends when the model says it is done, and stop detection has to
+	// use the same think mode the prompt is rendered with.
+	gen.StopOnEOS = true
+	gen.ThinkMode = d.opts.ThinkMode
 	loop := ds4go.ToolLoop{
 		Engine:       d.opts.Engine,
 		Session:      d.session,
