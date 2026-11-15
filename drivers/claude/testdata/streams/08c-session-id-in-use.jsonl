@@ -1,0 +1,4 @@
+{"dir":"in","t":0.002,"line":{"type":"user","message":{"role":"user","content":"What word did I ask you to remember? One word only."}}}
+{"dir":"meta","t":0.073,"line":{"eof_while_waiting":{"type":"result"}}}
+{"dir":"meta","t":0.073,"line":{"close_stdin":true}}
+{"dir":"meta","t":0.274,"line":{"exit_code":1}}
