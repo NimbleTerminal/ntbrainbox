@@ -54,9 +54,17 @@ checked against the real CLI by an opt-in test (`task live`).
   an agent without it is MIT. That follows from two things Evan said: an unconfined mode
   must be usable without a license, and anyone adapting a harness needs a published
   interface. So the session and the drivers are on the MIT side, not only the wire types.
-  This is more than `pkg/mediabox` holds (protocol, client and server), because here the
-  unconfined mode is a product in its own right. **Moving a package across the line later is
-  a file move**; say so if the drivers or the session should be on the other side.
+- **This is the same line `ntmediabox` draws.** `pkg/mediabox` (MIT) holds the protocol, the
+  host-side `Client`, the worker-side `Serve` and the `Decoder` interface; the root holds
+  `StartMediaHelper`, which launches the worker inside `ntconfine`. Here `Session` is the
+  client, `worker.Serve` and `worker.Driver` are the server side, and the confined launcher
+  is what the root will hold.
+- **Drivers stay inside `pkg/brainbox`** (Evan, 2026-11-15). The media decoders live in their
+  own repositories because media is a much larger surface; agent drivers are few and small.
+  A driver that needs heavy dependencies can still become its own module later.
+- When the confined launcher exists it should fail closed like `ntconfine` (which refuses to
+  run unsandboxed unless `Policy.AllowUnsandboxed` is set). `Direct` is the deliberate,
+  explicitly named way to run without a sandbox.
 - The MIT module never imports the root module, `ntconfine` or `ntmediabox`.
   `TestMITModuleImportsNoAGPLModule` enforces it, along with the MIT header on every file.
 - The MIT module has one dependency, `github.com/google/jsonschema-go` (MIT), for host tool
