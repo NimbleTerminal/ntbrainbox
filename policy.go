@@ -12,9 +12,27 @@ import (
 	"nimbleterminal.dev/ntconfine"
 )
 
+// Feature says whether a box has something that not every machine can
+// enforce.
+type Feature int
+
+const (
+	// FeatureAuto, the zero value, turns the feature on where this machine
+	// can enforce it and leaves it off where it cannot. The box starts
+	// either way; [BoxCapabilities] reports which it will be.
+	FeatureAuto Feature = iota
+	// FeatureOn requires it: where the machine cannot enforce it, the box
+	// does not start.
+	FeatureOn
+	// FeatureOff leaves it off.
+	FeatureOff
+)
+
 // BoxOptions describes the sandbox for one agent worker. The zero value,
-// apart from WorkerPath, is the tightest box: no workspace, no network, and
-// nothing executable but the worker itself.
+// apart from WorkerPath, is the tightest box that an agent can still work
+// in: no workspace, no network, and nothing executable but the worker
+// itself. Signals and Metadata are the two things it turns on by itself,
+// where the machine can keep them inside the box.
 type BoxOptions struct {
 	// WorkerPath is the worker executable: a program that serves the frame
 	// protocol on file descriptor 3 (see worker.ServeInherited). Required.
@@ -39,10 +57,26 @@ type BoxOptions struct {
 
 	// GPU lets the worker compute on the machine's GPU, for a worker that
 	// runs a model in its own process. Off by default. It exposes the GPU
-	// driver to the worker and nothing else; see ntconfine's SECURITY.md,
-	// section 6. Available on Apple silicon Macs only so far: elsewhere a
-	// box that asks for it does not start.
+	// driver to the worker; see ntconfine's SECURITY.md, section 6.
+	// Available on Apple silicon Macs and on Linux with the NVIDIA driver:
+	// elsewhere a box that asks for it does not start.
 	GPU bool
+
+	// Signals lets the worker signal the processes it starts, and nothing
+	// outside the box. Without it, on Linux, a shell in the box cannot stop
+	// a job, a timeout cannot fire and a subprocess cannot be terminated.
+	// It needs Linux 6.12 or later; on macOS a boxed worker cannot start a
+	// process at all, so there it means nothing. See ntconfine's
+	// SECURITY.md, section 7.
+	Signals Feature
+	// Metadata lets the worker change the mode, timestamps and owner of
+	// the files it may write, and of nothing else. Without it, on Linux,
+	// touch, chmod, a compiler's linker and git all fail in the box. On
+	// Linux it needs an unprivileged user namespace with full rights
+	// inside it, which Ubuntu withholds until an AppArmor profile for the
+	// stage binary is installed, and most containers withhold outright.
+	// See ntconfine's SECURITY.md, section 8.
+	Metadata Feature
 
 	// ReadPaths and ExecPaths add to what the worker may read and run, for
 	// example a toolchain a tool runner needs. Every executable listed can
@@ -91,6 +125,11 @@ func (o BoxOptions) policy(scratch string) (ntconfine.Policy, error) {
 	pol.AllowTruncate = true
 	pol.ProxySocket = o.ProxySocket
 	pol.GPU = o.GPU
+	caps := BoxCapabilities(o)
+	// Required features are asked for whatever the machine can do, so that
+	// ntconfine refuses the box, with its reason, where it cannot.
+	pol.AllowSignals = o.Signals == FeatureOn || o.Signals == FeatureAuto && caps.Signals
+	pol.AllowMetadata = o.Metadata == FeatureOn || o.Metadata == FeatureAuto && caps.Metadata
 	pol.MaxProcesses, pol.MaxOpenFiles, pol.MaxAddressSpace = o.MaxProcesses, o.MaxOpenFiles, o.MaxAddressSpace
 	// The sandbox is the point of this launcher. It never runs a worker
 	// without one; for that there is brainbox.Direct.
@@ -99,4 +138,37 @@ func (o BoxOptions) policy(scratch string) (ntconfine.Policy, error) {
 		return ntconfine.Policy{}, err
 	}
 	return pol, nil
+}
+
+// Capabilities says which of the features a box turns on by itself this
+// machine can enforce.
+type Capabilities struct {
+	// Signals is whether a box here can let its worker signal the
+	// processes it starts.
+	Signals bool
+	// Metadata is whether a box here can let its worker change the mode
+	// and timestamps of its own files. When it is false, MetadataReason
+	// says what stops it, in words an administrator can act on.
+	Metadata       bool
+	MetadataReason string
+}
+
+// BoxCapabilities reports what a box built from opts can have on this
+// machine. Only opts.StagePath matters. A program can use it to tell its
+// user, before an agent starts, that tools such as git will not work in the
+// box and why. The first call runs the stage once to find out.
+func BoxCapabilities(opts BoxOptions) Capabilities {
+	var c Capabilities
+	sup := ntconfine.Probe()
+	if !sup.Available {
+		c.MetadataReason = sup.Detail
+		return c
+	}
+	c.Signals = sup.Signals
+	if err := ntconfine.MetadataAvailable(ntconfine.HelperConfig{StagePath: opts.StagePath}); err != nil {
+		c.MetadataReason = err.Error()
+	} else {
+		c.Metadata = true
+	}
+	return c
 }

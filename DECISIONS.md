@@ -328,8 +328,30 @@ What was built in `ntconfine`, on its branch `agent-egress` (not merged, not rel
   (the GPU is the one exception, see B14).
 - **Running `ntconfine` on Linux found a bug that hid on macOS**: every open with `O_TRUNC`
   was refused, so an agent could not overwrite a file. `Policy.AllowTruncate` fixes it and
-  `Confined` sets it. Still refused on Linux for a boxed agent: the `chmod` family and
-  `kill`. Tools that need them (an installer, a process manager) will fail there.
+  `Confined` sets it.
+- **Running ordinary tools in the box on Linux found two more** (2026-11-15): 31 of 44
+  everyday commands failed, because `kill` and every change of a file's mode or timestamps
+  were refused. That took out `git init`, a compiler's linker, `touch`, `cp -p`, `tar`,
+  Python's file copying, `timeout`, and stopping a subprocess. `ntconfine` now has
+  `Policy.AllowSignals` and `Policy.AllowMetadata` for them (its `SECURITY.md`, sections 7
+  and 8); with both, 43 of the 44 pass, and the last also fails outside any sandbox.
+- **`BoxOptions.Signals` and `BoxOptions.Metadata`** (Evan, 2026-11-15: add them, on by
+  default where available). Each is a `Feature`: on where the machine can keep it inside
+  the box (the default), required, or off.
+  - A box still starts where one is unavailable; it is then as tight as before, and tools
+    that need the feature fail in it. `BoxCapabilities` tells a program which it will be,
+    with a reason it can show its user, before an agent starts.
+  - `Signals` needs Linux 6.12. `Metadata` needs an unprivileged user namespace with full
+    rights inside it. **Ubuntu withholds that until an AppArmor profile for the stage
+    binary is installed as root** (an example is in `ntconfine/packaging/apparmor`), and
+    most containers withhold it outright. On stock Ubuntu a boxed agent therefore cannot
+    use `git` until that one-time step is done.
+  - Verified on Ubuntu 24.04 both ways (`TestBoxLetsToolsWorkWhereItCan`): without a
+    profile the box starts, `Metadata` is off and the reason names AppArmor; with one it is
+    on. `TestLiveConfinedDS4` passes with the GPU and both features on.
+  - On macOS neither changes anything: the sandbox there already confines mode changes to
+    what the worker may write, and does not let a boxed worker start a process at all.
+    **So a multi-process agent does not run in a box on macOS today.**
 
 What research and experiments established (sources in `ntconfine/SECURITY.md` section 5
 and the session that wrote it):

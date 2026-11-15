@@ -14,9 +14,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -29,6 +32,7 @@ import (
 
 const (
 	boxWorkerMarker = "ntbrainbox-test-box-worker"
+	boxChildMarker  = "ntbrainbox-test-box-child"
 	wait            = 10 * time.Second
 )
 
@@ -38,6 +42,10 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 3 && os.Args[1] == ntconfine.StageArg {
 		fmt.Println(ntconfine.RunStage(os.Args[1:])) // never returns on success
 		os.Exit(9)
+	}
+	if len(os.Args) >= 2 && os.Args[1] == boxChildMarker {
+		time.Sleep(2 * time.Second) // a process the worker started, for it to stop
+		os.Exit(0)
 	}
 	if len(os.Args) >= 2 && os.Args[1] == boxWorkerMarker {
 		if err := worker.ServeInherited(context.Background(), &probeDriver{args: os.Args[2:]}); err != nil {
@@ -85,6 +93,21 @@ func (d *probeDriver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComp
 	got["cwd"], _ = os.Getwd()
 
 	set("home_write", os.WriteFile(filepath.Join(d.init.Home, "note.txt"), []byte("x"), 0o600), "ok")
+	// What ordinary tools do: change a file's mode and times, and stop a
+	// process they started.
+	set("home_chmod", os.Chmod(filepath.Join(d.init.Home, "note.txt"), 0o700), "ok")
+	then := time.Unix(1_000_000_000, 0)
+	set("home_touch", os.Chtimes(filepath.Join(d.init.Home, "note.txt"), then, then), "ok")
+	set("outside_chmod", os.Chmod(outsideFile, 0o644), "ok")
+	if exe, err := os.Executable(); err == nil {
+		child := exec.Command(exe, boxChildMarker)
+		if err := child.Start(); err != nil {
+			got["stop_child"] = "ERR start: " + err.Error()
+		} else {
+			set("stop_child", child.Process.Signal(syscall.SIGTERM), "ok")
+			_ = child.Wait()
+		}
+	}
 	if d.init.Workspace != "" {
 		b, err := os.ReadFile(filepath.Join(d.init.Workspace, "input.txt"))
 		set("workspace_read", err, string(b))
@@ -333,6 +356,54 @@ func TestConfinedWorkerIsBoxed(t *testing.T) {
 	_ = s.Close()
 	if _, err := os.Stat(home); err == nil {
 		t.Errorf("scratch directory %s still exists after Close", home)
+	}
+}
+
+// An agent runs tools, and tools change file modes and stop the processes
+// they start. A box lets its worker do both by default wherever the machine
+// can keep them inside the box, says so through BoxCapabilities, and can be
+// told to require them or to leave them off.
+func TestBoxLetsToolsWorkWhereItCan(t *testing.T) {
+	exe, _ := os.Executable()
+	caps := BoxCapabilities(BoxOptions{StagePath: exe})
+	t.Logf("capabilities here: %+v", caps)
+	f := newBoxFixture(t)
+	linux := runtime.GOOS == "linux"
+
+	got, _ := f.probe(BoxOptions{Workspace: f.workspace}, wire.DecisionAllowOnce)
+	if !refused(got["outside_chmod"]) {
+		t.Errorf("the worker changed the mode of a file outside its box: %q", got["outside_chmod"])
+	}
+	if st, err := os.Stat(f.secretFile); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("the file outside the box: %v, %v", st, err)
+	}
+	if linux {
+		if want := caps.Metadata; (got["home_chmod"] == "ok") != want || (got["home_touch"] == "ok") != want {
+			t.Errorf("chmod %q, touch %q in the box; BoxCapabilities says Metadata=%v", got["home_chmod"], got["home_touch"], want)
+		}
+		if want := caps.Signals; (got["stop_child"] == "ok") != want {
+			t.Errorf("stopping a child = %q; BoxCapabilities says Signals=%v", got["stop_child"], want)
+		}
+	}
+
+	// Left off, the box is as it was before these existed.
+	got, _ = f.probe(BoxOptions{Workspace: f.workspace, Signals: FeatureOff, Metadata: FeatureOff}, wire.DecisionAllowOnce)
+	if linux && (!refused(got["home_chmod"]) || !refused(got["stop_child"])) {
+		t.Errorf("with both off: chmod %q, stopping a child %q", got["home_chmod"], got["stop_child"])
+	}
+
+	// Required where the machine cannot do it, the box does not start.
+	if linux && !caps.Metadata {
+		opts := BoxOptions{WorkerPath: exe, StagePath: exe, Metadata: FeatureOn}
+		if w, err := Confined(opts).Launch(context.Background()); !errors.Is(err, ErrUnavailable) {
+			if w != nil {
+				w.Kill()
+			}
+			t.Errorf("Metadata required but unavailable: Launch = %v, want ErrUnavailable", err)
+		}
+		if caps.MetadataReason == "" {
+			t.Error("BoxCapabilities gives no reason for Metadata being unavailable")
+		}
 	}
 }
 
