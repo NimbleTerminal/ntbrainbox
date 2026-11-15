@@ -79,6 +79,10 @@ func (o BoxOptions) policy(scratch string) (ntconfine.Policy, error) {
 		}
 	}
 	pol.ReadPaths = slices.Compact(pol.ReadPaths)
+	// An agent's worker edits files; on Linux that needs this (ntconfine's
+	// filter otherwise refuses every open with O_TRUNC). Which files it
+	// may write is still only the scratch directory and the workspace.
+	pol.AllowTruncate = true
 	pol.ProxySocket = o.ProxySocket
 	pol.GPU = o.GPU
 	pol.MaxProcesses, pol.MaxOpenFiles, pol.MaxAddressSpace = o.MaxProcesses, o.MaxOpenFiles, o.MaxAddressSpace
