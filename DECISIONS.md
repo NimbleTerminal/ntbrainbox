@@ -246,7 +246,12 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
   - **Linux**, where it is not implemented at all: it needs the GPU driver's device nodes and
     their ioctls. A box that asks for the GPU there does not start.
   - **Intel Macs**, which have different GPU device classes.
-- **Shaders are recompiled on every run**, because the box cannot write Metal's shader cache.
+- **Shaders are recompiled each time a worker starts**, because the box cannot write Metal's
+  shader cache. That is once per process, not once per use, and for an engine opened once
+  and shared by many sessions it is once per engine load. Evan's expectation (2026-11-15) is
+  that this is not a large cost, and next to loading a model it should not be. It is
+  inferred from Metal's warning about its cache directory, not measured. If it ever matters,
+  try giving the box a writable cache directory of its own.
 
 ## B8. The Claude Code driver
 
