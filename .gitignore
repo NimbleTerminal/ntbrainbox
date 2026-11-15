@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Neomantra Corp. All rights reserved.
+# SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+/bin/
+/dist/
+*.test
+*.out
+.DS_Store

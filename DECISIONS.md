@@ -1,0 +1,157 @@
+# Decisions
+
+<!--
+Copyright (c) 2026 Neomantra Corp. All rights reserved.
+SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+-->
+
+Deliberate design decisions, and where the build departs from the project specification
+(the `ntbrainbox` spec of 2026-11-15). The rule for anything the spec leaves open: pick the
+option that gives the agent less access by default. Evidence for how the Claude Code CLI
+behaves is in `drivers/claude/NOTES.md`.
+
+Evan's decisions of 2026-11-15, which the rest follows from:
+
+1. ntbrainbox owns the session and its events. ntbridles depends on it.
+2. An unconfined mode is available, for those who run without the confinement layer.
+3. `ntconfine` will gain network and pseudo-terminal allowances for agent workloads.
+
+---
+
+## B1. What is built and what is not
+
+| Spec item | State |
+|---|---|
+| fd 3 frame protocol, codec | **Done**: package `wire` (spec: `protocol.go`) |
+| Session lifecycle: start, prompt, cancel, close | **Done**: `box.go` |
+| Host tool registry with schema inference | **Done**: `tools.go` |
+| Approval handler and observer hooks | **Done**: `hooks.go` |
+| Worker-side framework for drivers | **Done**: package `worker` (not in the spec; see B4) |
+| A reference driver | **Done**: `drivers/claude`, direct topology only (spec asked for `drivers/antigravity`; see B7) |
+| Unconfined launcher | **Done**: `Direct` |
+| `ntconfine` policy builder (`policy.go`) | **Not started** |
+| Confined launcher (worker process on fd 3) | **Not started** |
+| `cmd/ntbrainbox-runner` (split-box tool runner) | **Not started** |
+| `ntconfine` network modes and pty allowance | **Not started**; changes belong in `ntconfine` |
+| `drivers/antigravity` | **Not started** |
+
+Everything marked done is exercised by tests under `-race`. The Claude Code driver is also
+checked against the real CLI by an opt-in test (`go test -tags live ./drivers/claude`).
+
+## B2. License and visibility
+
+- No license chosen. Every file carries `SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD`,
+  checked by a test, so the real expression goes in with one search-and-replace.
+- For reference: `ntconfine` and `ntmediabox` are AGPL-3.0 with a linking exception, or
+  commercial. `ntconfine/pkg/confine` (the client that drives an external `ntconfine-stage`)
+  is MIT.
+- **Nothing built so far imports `ntconfine`.** The protocol, session, host tools, worker
+  framework and the direct launcher have no confinement dependency, which is what makes
+  decision 2 above possible. The confined launcher should live in its own package and use
+  the MIT client, so importing ntbrainbox without it pulls in no AGPL code.
+- The repository stays private and untagged until Evan decides.
+
+## B3. NDJSON, not Protobuf
+
+- **Decision**: a frame is one JSON object on one line, with `"type"` first.
+- **Why**: the spec allows either. NDJSON lets a worker be written in any language with
+  nothing but a JSON library, which matters for Python and Node harness sidecars; a frame can
+  be read in a log; and it needs no code generation step.
+- Frames are capped at 64 MiB by default. An oversized or unreadable line becomes
+  `wire.Unknown`; it never stalls or corrupts the stream.
+
+## B4. Frames and concepts added to the spec
+
+- `status`: a content-free progress hint (requesting, thinking) for a status line.
+- `approval_cancel`: the worker withdraws an approval request, for example when its turn is
+  cancelled. Without it a dialog would stay open for a call that will never run.
+- `error`: a problem that is not the outcome of a turn. In place of `ready` it says why the
+  worker could not start. Kinds are a closed list (`not_installed`, `not_authenticated`,
+  `session_not_found`, `tools_unavailable`, ...).
+- `Init.Resume` and `Ready.Session`: continue a conversation in a new worker. This is local
+  to one machine and one working directory; it is not session migration.
+- `Ready.Capabilities`: `resume`, `thoughts`, `structured_output`, `attachments`, `usage`. A
+  driver lists only what it implements; a prompt using an unlisted feature fails cleanly.
+- `Topology` has a third value, `direct`, for the unconfined mode.
+- `ToolSpec.ReadOnly`: read-only host tools run without approval; every other host tool
+  needs approval per call. The spec left the approval policy unspecified.
+- `tool` frames are sent for host-bridged tools too (with `host: true`), so a UI renders all
+  tool activity from one frame type. The spec's `ToolLifecycleEvent` covered only in-sandbox
+  tools.
+- Package `worker`: `Serve` owns framing, turn bookkeeping, cancellation and correlation, so
+  a driver is three methods (`Start`, `Prompt`, `Close`). The same driver runs in-process or
+  as the main loop of a worker binary on fd 3.
+
+Compatibility rule: readers ignore unknown properties and unknown frame types; a frame may
+only gain optional properties; anything else is a new `ProtocolVersion`.
+
+## B5. One turn at a time
+
+- A `prompt` sent while a turn is running completes at once with error kind `busy`. Queuing
+  is the host's business.
+- `cancel` names a turn id and does nothing if that turn is not the one running.
+- Every turn ends with exactly one `turn_complete`, including a cancelled turn, a turn whose
+  driver panicked, and a turn whose harness died.
+
+## B6. "Allow for this session" is remembered by the host
+
+- `Session.Decide` with `allow_session` records the tool name in the host process. Later
+  requests for that tool are answered there and never reach the UI.
+- Nothing is written to the harness's own settings. Approving something in one session never
+  changes what the harness does outside it.
+- A denial is not remembered: the next call asks again.
+
+## B7. The first driver is Claude Code, not Antigravity
+
+- The spec names `drivers/antigravity` as the reference adapter. The Claude Code protocol
+  had already been recorded, parsed and fuzzed (in ntbridles, before this repository existed),
+  so it became the first driver and the proof that the frames fit a real harness.
+- **Limit**: the frames have been validated against one harness. Expect them to move when
+  the second driver is written, and let them move then, against a real protocol.
+
+## B8. The Claude Code driver
+
+- Uses the user's own installed `claude` and its existing login. It never reads, stores or
+  forwards credentials. The login check reads one boolean from `claude auth status` and
+  discards the rest, which includes the account's email.
+- **Default access is nothing**: `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`,
+  `--disable-slash-commands`. The agent has only host-bridged tools, and the user's own MCP
+  servers, hooks, plugins and skills are not loaded. `Options["builtin_tools"]` opts in to
+  the CLI's own tools by name. Never `--bare` (it disables the subscription login) and never
+  a permission bypass. `TestLaunchArguments` pins the exact arguments.
+- **Host tools travel over the control channel** as MCP messages (`type: "sdk"` servers).
+  Nothing listens on a port or socket and there is no token.
+- **Approvals travel over the control channel** (`--permission-prompt-tool stdio`), the route
+  the official SDKs use. The CLI can withdraw a request, which becomes `approval_cancel`.
+- **Tool names**: host tool `chart.zoom` is tool `zoom` on server `chart`, which the CLI
+  calls `mcp__chart__zoom`. A one-part name goes on server `host`. Frames always carry the
+  host's name. `MaxToolNameLen` (48) guarantees the mapped name fits the CLI's 64 characters.
+- **Lifecycle**: new sessions start with `--session-id`, resumed ones with `--resume`. Cancel
+  is the `interrupt` control request and the process survives it. Close is: close stdin,
+  wait, SIGTERM the process group, wait, SIGKILL the group. A CLI that ignores all of that
+  is killed (`TestStubbornCLIIsKilled`).
+- **Text is delivered once.** The CLI sends text both as deltas and as a whole message; the
+  driver forwards the deltas and drops the duplicate.
+- **Not implemented**: attachments and structured output (not advertised, and refused if
+  requested), and any topology but `direct`.
+- **Not yet observed** in a recording: the CLI withdrawing a permission request. The handling
+  is written from the SDK source.
+
+## B9. Constraints the confinement work must respect
+
+Recorded now so the next phase does not rediscover them:
+
+- `ntconfine` today denies all network (including Unix sockets) and the terminal, and its
+  `Policy` has only read, write and exec path lists plus rlimits. The spec's network modes
+  and pty allowance are perimeter changes to a library whose promise is that workers cannot
+  open sockets. They need their own review in `ntconfine`.
+- Split-box with an offline runner appears to fit `ntconfine` as it is. Not yet tested.
+- A full-box worker with a scratch home cannot use a subscription login, and a
+  credential-injecting proxy must not be used for one (`drivers/claude/NOTES.md` 2.5).
+
+## B10. Layout differences from the spec
+
+- `protocol.go` is package `wire`, so workers in Go can import the frames without the host
+  session.
+- `drivers/claude/` replaces `drivers/antigravity/` for now (B7).
+- `worker/` is new (B4).

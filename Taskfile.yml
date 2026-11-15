@@ -1,0 +1,55 @@
+# Copyright (c) 2026 Neomantra Corp. All rights reserved.
+# SPDX-License-Identifier: LicenseRef-NimbleTerminal-TBD
+version: '3'
+
+env:
+  GOWORK: 'off'
+
+vars:
+  FUZZTIME: '{{.FUZZTIME | default "20s"}}'
+
+tasks:
+  default:
+    cmds:
+      - task: check
+
+  fmt-check:
+    desc: Fail if any Go file is not gofmt-formatted
+    cmds:
+      - test -z "$(gofmt -l .)"
+
+  go-tidy-check:
+    desc: Fail if go.mod or go.sum is not tidy
+    cmds:
+      - go mod tidy -diff
+
+  vet:
+    cmds:
+      - go vet ./...
+      - go vet -tags live ./drivers/claude
+
+  test:
+    desc: Run all tests with the race detector
+    cmds:
+      - go test -race ./...
+
+  fuzz:
+    desc: Run each fuzzer for FUZZTIME
+    cmds:
+      - go test ./wire -run '^$' -fuzz '^FuzzDecode$' -fuzztime {{.FUZZTIME}}
+      - go test ./wire -run '^$' -fuzz '^FuzzLineReaderSplits$' -fuzztime {{.FUZZTIME}}
+      - go test ./drivers/claude/proto -run '^$' -fuzz '^FuzzParse$' -fuzztime {{.FUZZTIME}}
+      - go test ./drivers/claude/proto -run '^$' -fuzz '^FuzzDecoderSplits$' -fuzztime {{.FUZZTIME}}
+
+  live:
+    desc: Run the Claude Code driver against the real CLI (uses your login)
+    cmds:
+      - go test -tags live ./drivers/claude -run Live -count=1 -v
+
+  check:
+    desc: Everything that must pass before a commit
+    cmds:
+      - task: fmt-check
+      - task: go-tidy-check
+      - task: vet
+      - task: test
