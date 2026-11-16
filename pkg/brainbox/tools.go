@@ -18,11 +18,26 @@ import (
 	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/wire"
 )
 
+// Image is encoded image data a host tool returns, such as a PNG. See
+// [ToolHandler].
+type Image = wire.Image
+
+// Content is one block of a host tool's result: text, an image, or both
+// (text first). See [ToolHandler].
+type Content = wire.Content
+
 // ToolHandler runs a host-bridged tool. args is the arguments object,
 // already validated against the tool's input schema ("{}" when it takes
-// none). The result is marshaled to JSON for the model. A returned error is
-// shown to the model as a failed call, so its message should say what went
-// wrong in terms the model can act on.
+// none). A returned error is shown to the model as a failed call, so its
+// message should say what went wrong in terms the model can act on.
+//
+// The result reaches the model in one of two forms. An [Image], a *Image,
+// a [Content] or a []Content is returned as text and image blocks, for a
+// harness that can show images to the model; a harness that cannot gets the
+// text, and for each image a placeholder such as
+// "[image omitted: image/png, 2048 bytes]". An image needs a media type
+// beginning "image/" and some data. Any other value is marshaled to JSON,
+// and a string reaches the model as that text.
 //
 // Handlers run on the session's goroutines, concurrently with each other.
 type ToolHandler func(ctx context.Context, args json.RawMessage) (any, error)
@@ -144,10 +159,32 @@ func (t *HostTools) Lookup(name string) (wire.ToolSpec, bool) {
 // errToolCall marks an error whose message is safe and useful to show the model.
 var errToolCall = errors.New("tool call failed")
 
+// ToolResult is what a host tool returned. Exactly one of JSON and Content
+// is set: JSON for an ordinary result, Content for text and images.
+type ToolResult struct {
+	JSON    json.RawMessage
+	Content []wire.Content
+}
+
 // Call runs a tool: it checks the arguments against the tool's schema, runs
 // the handler, and marshals the result. A handler panic is returned as an
-// error, not propagated.
-func (t *HostTools) Call(ctx context.Context, name string, args json.RawMessage) (result json.RawMessage, err error) {
+// error, not propagated. A tool that returned content, not a JSON value,
+// comes back as its text with a placeholder for each image, as a JSON
+// string; use [HostTools.CallContent] to get the images.
+func (t *HostTools) Call(ctx context.Context, name string, args json.RawMessage) (json.RawMessage, error) {
+	r, err := t.CallContent(ctx, name, args)
+	if err != nil {
+		return nil, err
+	}
+	if r.Content != nil {
+		return json.Marshal(wire.ContentText(r.Content))
+	}
+	return r.JSON, nil
+}
+
+// CallContent is [HostTools.Call] without flattening: a tool that returned
+// text and images gets them back as [ToolResult.Content].
+func (t *HostTools) CallContent(ctx context.Context, name string, args json.RawMessage) (result ToolResult, err error) {
 	var ht *hostTool
 	if t != nil {
 		t.mu.RLock()
@@ -155,35 +192,73 @@ func (t *HostTools) Call(ctx context.Context, name string, args json.RawMessage)
 		t.mu.RUnlock()
 	}
 	if ht == nil {
-		return nil, fmt.Errorf("%w: no tool named %q", errToolCall, name)
+		return ToolResult{}, fmt.Errorf("%w: no tool named %q", errToolCall, name)
 	}
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
 	var v any
 	if err := json.Unmarshal(args, &v); err != nil {
-		return nil, fmt.Errorf("%w: arguments are not JSON: %v", errToolCall, err)
+		return ToolResult{}, fmt.Errorf("%w: arguments are not JSON: %v", errToolCall, err)
 	}
 	if _, isObject := v.(map[string]any); !isObject {
-		return nil, fmt.Errorf("%w: arguments must be a JSON object", errToolCall)
+		return ToolResult{}, fmt.Errorf("%w: arguments must be a JSON object", errToolCall)
 	}
 	if ht.schema != nil {
 		if err := ht.schema.Validate(v); err != nil {
-			return nil, fmt.Errorf("%w: invalid arguments: %v", errToolCall, err)
+			return ToolResult{}, fmt.Errorf("%w: invalid arguments: %v", errToolCall, err)
 		}
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			result, err = nil, fmt.Errorf("%w: tool %q panicked: %v", errToolCall, name, r)
+			result, err = ToolResult{}, fmt.Errorf("%w: tool %q panicked: %v", errToolCall, name, r)
 		}
 	}()
 	out, err := ht.handler(ctx, args)
 	if err != nil {
-		return nil, err
+		return ToolResult{}, err
+	}
+	content, isContent, err := asContent(out)
+	if err != nil {
+		return ToolResult{}, fmt.Errorf("%w: tool %q: %v", errToolCall, name, err)
+	}
+	if isContent {
+		return ToolResult{Content: content}, nil
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
-		return nil, fmt.Errorf("%w: tool %q returned a value that is not JSON: %v", errToolCall, name, err)
+		return ToolResult{}, fmt.Errorf("%w: tool %q returned a value that is not JSON: %v", errToolCall, name, err)
 	}
-	return b, nil
+	return ToolResult{JSON: b}, nil
+}
+
+// asContent recognizes a handler result that is content, and checks it.
+func asContent(out any) (content []wire.Content, ok bool, err error) {
+	switch v := out.(type) {
+	case wire.Image:
+		content = []wire.Content{{Image: &v}}
+	case *wire.Image:
+		if v == nil {
+			return nil, true, errors.New("returned a nil image")
+		}
+		content = []wire.Content{{Image: v}}
+	case wire.Content:
+		content = []wire.Content{v}
+	case []wire.Content:
+		if len(v) == 0 {
+			return nil, true, errors.New("returned no content")
+		}
+		content = v
+	default:
+		return nil, false, nil
+	}
+	for i, c := range content {
+		if c.Text == "" && c.Image == nil {
+			return nil, true, fmt.Errorf("content block %d is empty", i)
+		}
+		if c.Image != nil && (!strings.HasPrefix(c.Image.MediaType, "image/") || len(c.Image.Data) == 0) {
+			return nil, true, fmt.Errorf("content block %d is not an image: it needs a media type beginning \"image/\" and data", i)
+		}
+	}
+	return content, true, nil
 }

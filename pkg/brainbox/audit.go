@@ -169,9 +169,20 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 		if f.Error != "" {
 			m["error"] = f.Error
 		} else {
-			m["result_bytes"] = len(f.Result)
+			n := len(f.Result)
+			for _, c := range f.Content {
+				n += len(c.Text)
+				if c.Image != nil {
+					n += len(c.Image.Data)
+				}
+			}
+			m["result_bytes"] = n
 			if a.opts.Content {
 				raw(m, "result", f.Result)
+				if len(f.Content) > 0 {
+					// Images are recorded as placeholders, never as data.
+					m["result"] = wire.ContentText(f.Content)
+				}
 			}
 		}
 

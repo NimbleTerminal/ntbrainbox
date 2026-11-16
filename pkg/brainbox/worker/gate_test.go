@@ -37,6 +37,14 @@ func (h *scriptHost) CallTool(_ context.Context, turn, name string, args json.Ra
 	return h.call(name, args)
 }
 
+func (h *scriptHost) CallToolContent(ctx context.Context, turn, name string, args json.RawMessage) ([]wire.Content, error) {
+	res, err := h.CallTool(ctx, turn, name, args)
+	if err != nil {
+		return nil, err
+	}
+	return []wire.Content{{Text: ResultText(res)}}, nil
+}
+
 var (
 	readTool  = wire.ToolSpec{Name: "chart.visible_range", ReadOnly: true}
 	writeTool = wire.ToolSpec{Name: "chart.zoom", Title: "Zoom chart"}

@@ -514,11 +514,11 @@ func (s *Session) local(f wire.Frame) {
 
 func (s *Session) runHostTool(req *wire.HostToolRequest) {
 	resp := &wire.HostToolResponse{ID: req.ID}
-	result, err := s.cfg.Tools.Call(s.ctx, req.Name, req.Args)
+	result, err := s.cfg.Tools.CallContent(s.ctx, req.Name, req.Args)
 	if err != nil {
 		resp.Error = err.Error()
 	} else {
-		resp.Result = result
+		resp.Result, resp.Content = result.JSON, result.Content
 	}
 	_ = s.write(resp)
 }

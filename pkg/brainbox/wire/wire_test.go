@@ -33,6 +33,7 @@ func sampleFrames() []Frame {
 		&Cancel{Turn: "t1"},
 		&HostToolResponse{ID: "h1", Result: json.RawMessage(`{"ok":true}`)},
 		&HostToolResponse{ID: "h2", Error: "no such series"},
+		&HostToolResponse{ID: "h3", Content: []Content{{Text: "view"}, {Image: &Image{MediaType: "image/png", Data: []byte{0x89, 'P', 'N', 'G', 0, 0xff}}}}},
 		&ApprovalDecision{ID: "a1", Decision: DecisionAllowOnce, Args: json.RawMessage(`{"from":"a"}`)},
 		&ApprovalDecision{ID: "a2", Decision: DecisionDeny, Message: "not now"},
 		&Close{},
@@ -403,4 +404,31 @@ func FuzzLineReaderSplits(f *testing.F) {
 			t.Fatalf("stream has %d non-blank lines, reader returned %d", n, len(whole))
 		}
 	})
+}
+
+func TestHostToolResponseContentRoundTrip(t *testing.T) {
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0xff}
+	line, err := Encode(&HostToolResponse{ID: "h1", Content: []Content{{Text: "caption"}, {Image: &Image{MediaType: "image/png", Data: png}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(line), `"data":"iVBORw0KGgoA/w=="`) {
+		t.Errorf("image bytes are not base64 on the wire: %s", line)
+	}
+	got, ok := Decode(bytes.TrimSpace(line)).(*HostToolResponse)
+	if !ok || len(got.Content) != 2 || got.Content[0].Text != "caption" || got.Content[1].Image == nil ||
+		got.Content[1].Image.MediaType != "image/png" || !bytes.Equal(got.Content[1].Image.Data, png) {
+		t.Fatalf("decoded = %+v", got)
+	}
+	if got.Result != nil || got.Error != "" {
+		t.Errorf("content response also carries a result or error: %+v", got)
+	}
+}
+
+func TestContentText(t *testing.T) {
+	got := ContentText([]Content{{Text: "caption"}, {Image: &Image{MediaType: "image/png", Data: make([]byte, 12)}}, {Text: "t", Image: &Image{MediaType: "image/jpeg", Data: []byte{1}}}})
+	want := "caption\n[image omitted: image/png, 12 bytes]\nt\n[image omitted: image/jpeg, 1 bytes]"
+	if got != want {
+		t.Errorf("ContentText = %q, want %q", got, want)
+	}
 }

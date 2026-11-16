@@ -62,6 +62,12 @@ the parser must ignore unknown fields.
 
 Things worth knowing:
 
+- A `tools/call` result for an `sdk` MCP server is `{content:[...], isError}`. Content blocks
+  are `{type:"text",text}` or, per the MCP spec, `{type:"image",data:<base64>,mimeType}`; the
+  driver sends images that way for host tools that return them. The CLI then writes the
+  `tool_result` back with the blocks as a list, which `proto.ToolResultContent` reads (text
+  blocks only into `Text`; `Raw` keeps the images). Observed 2026-11-15 (2.1.325, haiku): the session transcript
+  held the tool result with a base64 `image/png` block, and the model described the scene correctly.
 - An `assistant` message is emitted **before** the `content_block_stop` for its block, and a
   `tool_result` can arrive before the `message_delta`/`message_stop` of the message that
   requested it (`03-mcp-permission-allow`, t=2.082–2.088). Ordering between the partial

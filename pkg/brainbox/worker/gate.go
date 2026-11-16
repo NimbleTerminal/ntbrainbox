@@ -104,12 +104,7 @@ func (g *ToolGate) Call(ctx context.Context, spec wire.ToolSpec, callID string, 
 		return ToolOutcome{}, err
 	}
 	// A string result reaches the model as that text, anything else as JSON.
-	text := string(result)
-	var s string
-	if json.Unmarshal(result, &s) == nil {
-		text = s
-	}
-	return finish(text, false), nil
+	return finish(ResultText(result), false), nil
 }
 
 // Denied returns the ids of the calls that were refused approval, for

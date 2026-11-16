@@ -39,6 +39,20 @@ for f := range s.Events() {
 }
 ```
 
+A host tool can also return what the model should see. Return a `brainbox.Content` (or a
+`[]brainbox.Content`, or a bare `brainbox.Image`) instead of a JSON value, and a harness that
+can show images (Claude Code) shows it. Other drivers get the text and, for each image, a
+placeholder such as `[image omitted: image/png, 2048 bytes]`:
+
+```go
+func(ctx context.Context, a SnapArgs) (any, error) {
+    return []brainbox.Content{
+        {Text: "the chart at 14:32"},
+        {Image: &brainbox.Image{MediaType: "image/png", Data: png}},
+    }, nil
+}
+```
+
 Packages in `pkg/brainbox`:
 
 | Package | What it is |

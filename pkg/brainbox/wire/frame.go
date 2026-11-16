@@ -20,7 +20,11 @@
 // [ProtocolVersion].
 package wire
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
 
 // ProtocolVersion is sent in [Init] and [Ready]. The host refuses a worker
 // that answers with a different one.
@@ -194,12 +198,45 @@ type Cancel struct {
 	Turn string `json:"turn"`
 }
 
-// HostToolResponse answers a [HostToolRequest]. Exactly one of Result and
-// Error is set.
+// HostToolResponse answers a [HostToolRequest]. At most one of Result,
+// Content and Error is set. Result is the tool's JSON result. Content is
+// the alternative for a tool that returns text and images; a reader that
+// does not know the property sees an empty result.
 type HostToolResponse struct {
-	ID     string          `json:"id"`
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  string          `json:"error,omitempty"`
+	ID      string          `json:"id"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Content []Content       `json:"content,omitempty"`
+	Error   string          `json:"error,omitempty"`
+}
+
+// Content is one block of a tool result: text, an image, or both (text
+// first). Data travels base64-encoded, as encoding/json does for bytes.
+type Content struct {
+	Text  string `json:"text,omitempty"`
+	Image *Image `json:"image,omitempty"`
+}
+
+// Image is encoded image data, such as a PNG.
+type Image struct {
+	// MediaType is the MIME type, such as "image/png".
+	MediaType string `json:"media_type"`
+	Data      []byte `json:"data"`
+}
+
+// ContentText flattens content to text for a harness that cannot take
+// images. Each image becomes "[image omitted: image/png, N bytes]". Blocks
+// are joined with newlines.
+func ContentText(content []Content) string {
+	var parts []string
+	for _, c := range content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+		if c.Image != nil {
+			parts = append(parts, fmt.Sprintf("[image omitted: %s, %d bytes]", c.Image.MediaType, len(c.Image.Data)))
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // Decision is the answer to an approval request.

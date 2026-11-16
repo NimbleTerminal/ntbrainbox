@@ -5,9 +5,11 @@ package claude
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 
+	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/wire"
 	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/worker"
 )
 
@@ -42,9 +44,27 @@ type mcpTool struct {
 	Annotations map[string]any  `json:"annotations,omitempty"`
 }
 
+// mcpContent is one block of a tool result: Type "text" with Text, or
+// Type "image" with base64 Data and a MimeType.
 type mcpContent struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type     string
+	Text     string
+	Data     string
+	MimeType string
+}
+
+func (c mcpContent) MarshalJSON() ([]byte, error) {
+	if c.Type == "image" {
+		return json.Marshal(struct {
+			Type     string `json:"type"`
+			Data     string `json:"data"`
+			MimeType string `json:"mimeType"`
+		}{c.Type, c.Data, c.MimeType})
+	}
+	return json.Marshal(struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}{c.Type, c.Text})
 }
 
 type mcpCallResult struct {
@@ -58,7 +78,7 @@ const (
 )
 
 // callFunc runs a host tool by its host name.
-type callFunc func(ctx context.Context, hostName string, args json.RawMessage) (json.RawMessage, error)
+type callFunc func(ctx context.Context, hostName string, args json.RawMessage) ([]wire.Content, error)
 
 // serveMCP answers one JSON-RPC message addressed to a tool server. It
 // returns nil for a notification, which has no reply.
@@ -131,10 +151,10 @@ func serveMCP(ctx context.Context, tools *toolTable, server string, msg json.Raw
 	return b
 }
 
-// toCallResult turns a host tool's outcome into what the model reads: a
-// string result as that text, any other JSON as its JSON text, and a failure
-// as an error result carrying the message.
-func toCallResult(result json.RawMessage, err error) mcpCallResult {
+// toCallResult turns a host tool's outcome into what the model reads: its
+// text and image blocks, and a failure as an error result carrying the
+// message.
+func toCallResult(content []wire.Content, err error) mcpCallResult {
 	if err != nil {
 		msg := err.Error()
 		var te *worker.ToolError
@@ -143,10 +163,17 @@ func toCallResult(result json.RawMessage, err error) mcpCallResult {
 		}
 		return mcpCallResult{Content: []mcpContent{{Type: "text", Text: msg}}, IsError: true}
 	}
-	text := string(result)
-	var s string
-	if json.Unmarshal(result, &s) == nil {
-		text = s
+	out := []mcpContent{}
+	for _, c := range content {
+		if c.Text != "" {
+			out = append(out, mcpContent{Type: "text", Text: c.Text})
+		}
+		if c.Image != nil {
+			out = append(out, mcpContent{Type: "image", Data: base64.StdEncoding.EncodeToString(c.Image.Data), MimeType: c.Image.MediaType})
+		}
 	}
-	return mcpCallResult{Content: []mcpContent{{Type: "text", Text: text}}}
+	if len(out) == 0 {
+		out = append(out, mcpContent{Type: "text"})
+	}
+	return mcpCallResult{Content: out}
 }

@@ -120,6 +120,18 @@ checked against the real CLI by an opt-in test (`task live`).
 - `tool` frames are sent for host-bridged tools too (with `host: true`), so a UI renders all
   tool activity from one frame type. The spec's `ToolLifecycleEvent` covered only in-sandbox
   tools.
+- Image results from host tools: `HostToolResponse` gained an optional `content` property, a
+  list of `{text, image{media_type, data}}` blocks (`data` is base64, as encoding/json writes
+  `[]byte`), used in place of `result`. It is an optional property, so `ProtocolVersion` is
+  unchanged: a host that never sends it is unaffected, and a worker that predates it sees an
+  empty result. A `ToolHandler` returns `Image`, `*Image`, `Content` or `[]Content` (aliases
+  of `wire.Image` and `wire.Content`) to use it; any other value is JSON as before.
+  `HostTools.Call` stays JSON-only and flattens content to text with an
+  `[image omitted: image/png, N bytes]` placeholder per image; `HostTools.CallContent` keeps
+  the images. `worker.Host` gained `CallToolContent`; a driver that cannot show images keeps
+  using `CallTool` (and `ToolGate`) and gets that flattened text, so `drivers/fantasy` and
+  `drivers/ds4` needed no change. The audit log records an image as its placeholder and its
+  size in `result_bytes`, never its data.
 - Package `worker`: `Serve` owns framing, turn bookkeeping, cancellation and correlation, so
   a driver is three methods (`Start`, `Prompt`, `Close`). The same driver runs in-process or
   as the main loop of a worker binary on fd 3.
@@ -301,6 +313,11 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
   is killed (`TestStubbornCLIIsKilled`).
 - **Text is delivered once.** The CLI sends text both as deltas and as a whole message; the
   driver forwards the deltas and drops the duplicate.
+- **Host tool images** go to the CLI as MCP `{"type":"image","data":<base64>,"mimeType":...}`
+  content blocks after the text block (`TestServeMCP`). Observed on 2026-11-15 (Claude Code
+  2.1.325, haiku): the session transcript showed the tool result with a base64 `image/png` block,
+  and the model described the scene correctly. The `tool` frame's `Result` for the call carries
+  only the text blocks.
 - **Not implemented**: attachments and structured output (not advertised, and refused if
   requested), and any topology but `direct`.
 - **Not yet observed** in a recording: the CLI withdrawing a permission request. The handling

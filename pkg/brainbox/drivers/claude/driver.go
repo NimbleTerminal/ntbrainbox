@@ -375,8 +375,8 @@ func (d *Driver) onControlRequest(m *proto.ControlRequest) {
 		go func() {
 			turn := d.turnID()
 			reply := serveMCP(d.ctx, d.tools, m.Request.ServerName, m.Request.Message,
-				func(ctx context.Context, name string, args json.RawMessage) (json.RawMessage, error) {
-					return d.host.CallTool(ctx, turn, name, args)
+				func(ctx context.Context, name string, args json.RawMessage) ([]wire.Content, error) {
+					return d.host.CallToolContent(ctx, turn, name, args)
 				})
 			_ = d.write(proto.EncodeMCPResponse(m.RequestID, reply))
 		}()

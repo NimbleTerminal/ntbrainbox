@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -667,20 +668,23 @@ func TestServeMCP(t *testing.T) {
 		{Name: "chart.visible_range", Title: "Range", Description: "Read the range.", ReadOnly: true},
 		{Name: "chart.zoom", Description: "Zoom.", InputSchema: json.RawMessage(`{"type":"object","required":["from"]}`)},
 		{Name: "nt.view", Description: "View."},
+		{Name: "chart.snapshot", Description: "Snapshot.", ReadOnly: true},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var called []string
-	call := func(_ context.Context, name string, args json.RawMessage) (json.RawMessage, error) {
+	call := func(_ context.Context, name string, args json.RawMessage) ([]wire.Content, error) {
 		called = append(called, name+" "+string(args))
 		switch name {
 		case "chart.zoom":
 			return nil, &worker.ToolError{Message: "from must be before to"}
 		case "nt.view":
-			return json.RawMessage(`"plain text"`), nil
+			return []wire.Content{{Text: "plain text"}}, nil
+		case "chart.snapshot":
+			return []wire.Content{{Text: "the chart"}, {Image: &wire.Image{MediaType: "image/png", Data: []byte{0x89, 'P', 'N', 'G', 0, 0xff}}}}, nil
 		}
-		return json.RawMessage(`{"from":"14:00"}`), nil
+		return []wire.Content{{Text: `{"from":"14:00"}`}}, nil
 	}
 	ask := func(server, msg string) map[string]any {
 		t.Helper()
@@ -711,8 +715,8 @@ func TestServeMCP(t *testing.T) {
 		t.Errorf("id not echoed: %v", list["id"])
 	}
 	listed := list["result"].(map[string]any)["tools"].([]any)
-	if len(listed) != 2 {
-		t.Fatalf("server chart lists %d tools, want its own 2 and not nt's", len(listed))
+	if len(listed) != 3 {
+		t.Fatalf("server chart lists %d tools, want its own 3 and not nt's", len(listed))
 	}
 	first, second := listed[0].(map[string]any), listed[1].(map[string]any)
 	if first["name"] != "visible_range" || first["title"] != "Range" || first["description"] != "Read the range." ||
@@ -740,6 +744,16 @@ func TestServeMCP(t *testing.T) {
 	if txt, isErr := content(ask("chart", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"zoom","arguments":{"from":"b"}}}`)); txt != "from must be before to" || !isErr {
 		t.Errorf("tool error = %q, %v", txt, isErr)
 	}
+	// Text and an image: an image block with base64 data and mimeType, after the text.
+	snap := ask("chart", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"snapshot","arguments":{}}}`)["result"].(map[string]any)
+	if blocks := snap["content"].([]any); len(blocks) != 2 ||
+		!reflect.DeepEqual(blocks[0], map[string]any{"type": "text", "text": "the chart"}) ||
+		!reflect.DeepEqual(blocks[1], map[string]any{"type": "image", "data": "iVBORwD/", "mimeType": "image/png"}) {
+		t.Errorf("snapshot content = %v", snap["content"])
+	}
+	if _, has := snap["isError"]; has {
+		t.Errorf("snapshot is marked as an error: %v", snap)
+	}
 	// A tool that exists, but on another server, is not reachable here.
 	if wrong := ask("chart", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"view"}}`); wrong["error"] == nil {
 		t.Errorf("chart served nt's tool: %v", wrong)
@@ -750,7 +764,7 @@ func TestServeMCP(t *testing.T) {
 	if ask("chart", `not json`) != nil {
 		t.Error("garbage was answered")
 	}
-	want := []string{`chart.visible_range {}`, `nt.view `, `chart.zoom {"from":"b"}`}
+	want := []string{`chart.visible_range {}`, `nt.view `, `chart.zoom {"from":"b"}`, `chart.snapshot {}`}
 	if !slices.Equal(called, want) {
 		t.Errorf("host calls = %q, want %q", called, want)
 	}

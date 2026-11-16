@@ -46,6 +46,11 @@ type Host interface {
 	// CallTool runs a host-bridged tool and waits for its result. A tool
 	// that failed returns a [*ToolError].
 	CallTool(ctx context.Context, turn, name string, args json.RawMessage) (json.RawMessage, error)
+	// CallToolContent is CallTool for a driver whose harness can show
+	// images to the model. It returns the result as content blocks: a
+	// JSON result becomes one text block (a string as itself, anything
+	// else as its JSON text), and a tool that returned images gets them.
+	CallToolContent(ctx context.Context, turn, name string, args json.RawMessage) ([]wire.Content, error)
 	// Approve asks for sign-off and waits for the decision. req.ID is
 	// assigned by the host. If ctx ends first, the request is withdrawn.
 	Approve(ctx context.Context, req *wire.ApprovalRequest) (*wire.ApprovalDecision, error)
@@ -170,7 +175,7 @@ func (s *server) deliver(id string, f wire.Frame) {
 	}
 }
 
-func (s *server) CallTool(ctx context.Context, turn, name string, args json.RawMessage) (json.RawMessage, error) {
+func (s *server) callTool(ctx context.Context, turn, name string, args json.RawMessage) (*wire.HostToolResponse, error) {
 	id, ch := s.register("h")
 	s.out.send(&wire.HostToolRequest{ID: id, Turn: turn, Name: name, Args: args})
 	select {
@@ -179,7 +184,7 @@ func (s *server) CallTool(ctx context.Context, turn, name string, args json.RawM
 		if resp.Error != "" {
 			return nil, &ToolError{Message: resp.Error}
 		}
-		return resp.Result, nil
+		return resp, nil
 	case <-ctx.Done():
 		s.forget(id)
 		return nil, ctx.Err()
@@ -187,6 +192,39 @@ func (s *server) CallTool(ctx context.Context, turn, name string, args json.RawM
 		s.forget(id)
 		return nil, ErrHostGone
 	}
+}
+
+func (s *server) CallTool(ctx context.Context, turn, name string, args json.RawMessage) (json.RawMessage, error) {
+	resp, err := s.callTool(ctx, turn, name, args)
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.Content) > 0 {
+		// A driver that cannot show images gets the text and placeholders.
+		return json.Marshal(wire.ContentText(resp.Content))
+	}
+	return resp.Result, nil
+}
+
+func (s *server) CallToolContent(ctx context.Context, turn, name string, args json.RawMessage) ([]wire.Content, error) {
+	resp, err := s.callTool(ctx, turn, name, args)
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.Content) > 0 {
+		return resp.Content, nil
+	}
+	return []wire.Content{{Text: ResultText(resp.Result)}}, nil
+}
+
+// ResultText is how a JSON tool result reaches a model that reads text: a
+// string result as that text, anything else as its JSON.
+func ResultText(result json.RawMessage) string {
+	var s string
+	if json.Unmarshal(result, &s) == nil {
+		return s
+	}
+	return string(result)
 }
 
 func (s *server) Approve(ctx context.Context, req *wire.ApprovalRequest) (*wire.ApprovalDecision, error) {
