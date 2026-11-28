@@ -271,7 +271,7 @@ func TestTextTurn(t *testing.T) {
 	if r.Harness != HarnessName || r.Model != "script/test-model" || r.Session == "" || len(r.Access) != 0 {
 		t.Errorf("ready = %+v", r)
 	}
-	if h.s.Has(wire.CapResume) || h.s.Has(wire.CapMCPServers) || !h.s.Has(wire.CapToolSelection) || !h.s.Has(wire.CapUsage) {
+	if h.s.Has(wire.CapResume) || h.s.Has(wire.CapMCPServers) || !h.s.Has(wire.CapToolSelection) || !h.s.Has(wire.CapUsage) || !h.s.Has(wire.CapAttachments) {
 		t.Errorf("capabilities = %v", r.Capabilities)
 	}
 
@@ -518,12 +518,67 @@ func TestUnsupportedRequestsAreRefused(t *testing.T) {
 	if _, tc := h.turn(nil); tc.ErrorKind != wire.ErrUnsupported {
 		t.Errorf("structured output: %+v", tc)
 	}
-	h.prompt(brainbox.Prompt{Text: "x", Attachments: []wire.Attachment{{MediaType: "image/png", Data: []byte{1}}}})
-	if _, tc := h.turn(nil); tc.ErrorKind != wire.ErrUnsupported {
-		t.Errorf("attachments: %+v", tc)
+	h.prompt(brainbox.Prompt{Text: "x", Attachments: []wire.Attachment{{MediaType: "image/png"}}})
+	if _, tc := h.turn(nil); tc.ErrorKind != wire.ErrProtocol {
+		t.Errorf("empty attachment: %+v", tc)
 	}
 	if h.model.requests() != 0 {
 		t.Error("a refused prompt still reached the model")
+	}
+}
+
+func TestAttachmentsAndToolImages(t *testing.T) {
+	png := []byte{0x89, 'P', 'N', 'G', 1, 2}
+	tools := brainbox.NewHostTools()
+	_ = tools.Register(wire.ToolSpec{Name: "nt.snapshot", Description: "Snap.", ReadOnly: true},
+		func(ctx context.Context, _ json.RawMessage) (any, error) {
+			ci, _ := brainbox.CallFrom(ctx)
+			return []brainbox.Content{
+				{Text: "cap:" + ci.ToolCall},
+				{Image: &brainbox.Image{MediaType: "image/png", Data: png}},
+				{Image: &brainbox.Image{MediaType: "image/png", Data: []byte{9, 9}}},
+			}, nil
+		})
+
+	// With ToolImages on, the first image reaches the model as media and extra
+	// images become text notes; user attachments stay in history across turns.
+	h := start(t, brainbox.Config{Tools: tools}, Options{ToolImages: true},
+		call(toolCall{"snap_1", "nt__snapshot", `{}`}),
+		say("saw it"),
+		say("still remember"))
+	h.prompt(brainbox.Prompt{
+		Text:        "look",
+		Attachments: []wire.Attachment{{Name: "ref.png", MediaType: "image/png", Data: []byte{7, 8, 9}}},
+	})
+	frames, tc := h.turn(nil)
+	if tc.Status != wire.StatusSuccess || tc.Text != "saw it" {
+		t.Fatalf("turn 1 = %+v", tc)
+	}
+	// Completed tool frame stays text-only (no base64 image payload).
+	completed := of[*wire.Tool](frames)[1]
+	if !strings.Contains(completed.Result, "cap:snap_1") || !strings.Contains(completed.Result, "[image omitted: image/png, 6 bytes]") {
+		t.Errorf("tool frame = %+v", completed)
+	}
+	req2, _ := h.model.request(t, 1)
+	if !strings.Contains(req2, "cap:snap_1") || !strings.Contains(req2, "[additional image omitted: image/png, 2 bytes]") || !strings.Contains(req2, "iVBORwEC") {
+		t.Errorf("second step request missed media or caption: %s", req2)
+	}
+	h.prompt(brainbox.Prompt{Text: "follow up"})
+	h.turn(nil)
+	req3, _ := h.model.request(t, 2)
+	if !strings.Contains(req3, "ref.png") {
+		t.Errorf("attachment dropped from multi-turn history: %s", req3)
+	}
+
+	// With ToolImages off (default), images are flattened to text placeholders.
+	hFlat := start(t, brainbox.Config{Tools: tools}, Options{ToolImages: false},
+		call(toolCall{"snap_2", "nt__snapshot", `{}`}),
+		say("flat"))
+	hFlat.prompt(brainbox.Prompt{Text: "look"})
+	hFlat.turn(nil)
+	flatReq, _ := hFlat.model.request(t, 1)
+	if !strings.Contains(flatReq, "[image omitted: image/png, 6 bytes]") || strings.Contains(flatReq, "iVBORwEC") {
+		t.Errorf("default ToolImages=false did not flatten image: %s", flatReq)
 	}
 }
 

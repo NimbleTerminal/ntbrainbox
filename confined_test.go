@@ -638,3 +638,79 @@ func TestProxyConfigurationAndCleanup(t *testing.T) {
 		t.Error("the proxy still answers after Close")
 	}
 }
+
+func TestProxyStripsCredentialParamsHeadersAndEnforcesAllowedPaths(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, fmt.Sprintf("%s goog=%q proj=%q beta=%q",
+			r.URL.RequestURI(),
+			r.Header.Get("X-Goog-Api-Key"),
+			r.Header.Get("X-Goog-User-Project"),
+			r.Header.Get("Anthropic-Beta")))
+		mu.Unlock()
+		fmt.Fprint(w, "ok")
+	}))
+	defer up.Close()
+
+	if bad, err := ServeProxy(map[string]Upstream{"models": {URL: up.URL, AllowedPaths: []string{"chat"}}}); err == nil {
+		_ = bad.Close()
+		t.Fatal("relative AllowedPaths entry was accepted")
+	}
+
+	p, err := ServeProxy(map[string]Upstream{
+		"gemini": {
+			URL:          up.URL + "/v1beta",
+			Headers:      map[string]string{"X-Goog-Api-Key": "HOST-GOOG-KEY"},
+			AllowedPaths: []string{"/models/", "/openai/chat/completions"},
+		},
+	})
+	must(t, err)
+	defer p.Close()
+
+	do := func(url string, headers ...string) int {
+		req, err := http.NewRequest("POST", url, strings.NewReader("{}"))
+		must(t, err)
+		for i := 0; i+1 < len(headers); i += 2 {
+			req.Header.Set(headers[i], headers[i+1])
+		}
+		resp, err := proxyClient(p).Do(req)
+		must(t, err)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	if code := do("http://gemini/models/gemini-4-neon:streamGenerateContent?alt=sse&key=WORKER-KEY&api_key=BAD&beta=true",
+		"X-Goog-Api-Key", "WORKER-KEY",
+		"X-Goog-User-Project", "evil-proj",
+		"Anthropic-Beta", "computer-use"); code != http.StatusOK {
+		t.Fatalf("allowed path = %d, want 200", code)
+	}
+	if code := do("http://gemini/openai/chat/completions?stream=1"); code != http.StatusOK {
+		t.Fatalf("exact allowed path = %d, want 200", code)
+	}
+	for _, blocked := range []string{
+		"http://gemini/files",
+		"http://gemini/batches",
+		"http://gemini/models/../files",
+		"http://gemini/openai/files",
+	} {
+		if code := do(blocked); code != http.StatusForbidden {
+			t.Errorf("POST %s = %d, want 403", blocked, code)
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		`/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse goog="HOST-GOOG-KEY" proj="" beta=""`,
+		`/v1beta/openai/chat/completions?stream=1 goog="HOST-GOOG-KEY" proj="" beta=""`,
+	}
+	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
+		t.Errorf("upstream saw:\n%s\nwant:\n%s", strings.Join(seen, "\n"), strings.Join(want, "\n"))
+	}
+	if st := p.Stats(); st.Forwarded != 2 || st.Refused != 4 {
+		t.Errorf("stats = %+v", st)
+	}
+}

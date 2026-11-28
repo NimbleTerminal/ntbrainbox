@@ -71,7 +71,11 @@ func (g *ToolGrant) Call(ctx context.Context, name string, args json.RawMessage)
 	args = bytes.Clone(args)
 	g.record(&wire.Tool{ID: id, Name: name, Host: true, Phase: wire.ToolStarted, Args: args})
 	defer func() {
-		f := &wire.Tool{ID: id, Name: name, Host: true, Phase: wire.ToolCompleted, Result: string(result.JSON)}
+		resText := string(result.JSON)
+		if len(result.Content) > 0 {
+			resText = wire.ContentText(result.Content)
+		}
+		f := &wire.Tool{ID: id, Name: name, Host: true, Phase: wire.ToolCompleted, Result: resText}
 		if err != nil {
 			f.IsError = true
 			f.Result = err.Error()
@@ -112,5 +116,5 @@ func (g *ToolGrant) Call(ctx context.Context, name string, args json.RawMessage)
 	if err = ctx.Err(); err != nil {
 		return result, err
 	}
-	return g.tools.CallContent(ctx, name, args)
+	return g.tools.CallContent(WithCall(ctx, CallInfo{ToolCall: id}), name, args)
 }

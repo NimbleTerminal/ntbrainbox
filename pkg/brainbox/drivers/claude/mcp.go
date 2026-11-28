@@ -128,6 +128,9 @@ func serveMCP(ctx context.Context, tools *toolTable, server string, msg json.Raw
 		var p struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
+			Meta      struct {
+				ToolUseID string `json:"claudecode/toolUseId"`
+			} `json:"_meta"`
 		}
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			resp.Error = &rpcError{Code: rpcInvalidParams, Message: "invalid params"}
@@ -138,7 +141,7 @@ func serveMCP(ctx context.Context, tools *toolTable, server string, msg json.Raw
 			resp.Error = &rpcError{Code: rpcInvalidParams, Message: "unknown tool: " + p.Name}
 			break
 		}
-		result, err := call(ctx, n.host, p.Arguments)
+		result, err := call(worker.WithToolCall(ctx, p.Meta.ToolUseID), n.host, p.Arguments)
 		resp.Result = toCallResult(result, err)
 
 	default:

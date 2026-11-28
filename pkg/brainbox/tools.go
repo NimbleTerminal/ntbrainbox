@@ -42,6 +42,28 @@ type Content = wire.Content
 // Handlers run on the session's goroutines, concurrently with each other.
 type ToolHandler func(ctx context.Context, args json.RawMessage) (any, error)
 
+// CallInfo identifies a host tool invocation within a session or grant.
+type CallInfo struct {
+	// ToolCall is the model's call id, matching [wire.ApprovalRequest.ToolCall]
+	// when the worker supplied one.
+	ToolCall string
+	// Turn is the turn the call belongs to, when run inside a session.
+	Turn string
+}
+
+type callInfoKey struct{}
+
+// WithCall attaches call metadata to ctx for a [ToolHandler].
+func WithCall(ctx context.Context, info CallInfo) context.Context {
+	return context.WithValue(ctx, callInfoKey{}, info)
+}
+
+// CallFrom returns the call metadata attached to ctx, if any.
+func CallFrom(ctx context.Context) (CallInfo, bool) {
+	info, ok := ctx.Value(callInfoKey{}).(CallInfo)
+	return info, ok && (info.ToolCall != "" || info.Turn != "")
+}
+
 type hostTool struct {
 	spec    wire.ToolSpec
 	handler ToolHandler

@@ -132,6 +132,10 @@ checked against the real CLI by an opt-in test (`task live`).
   using `CallTool` (and `ToolGate`) and gets that flattened text, so `drivers/fantasy` and
   `drivers/ds4` needed no change. The audit log records an image as its placeholder and its
   size in `result_bytes`, never its data.
+- `HostToolRequest.ToolCall` and `brainbox.CallFrom(ctx)`: carries the model's call id (`Tool.ID` / `ApprovalRequest.ToolCall`, including `_meta["claudecode/toolUseId"]` on Claude Code's MCP `tools/call`) through to `ToolHandler`s in both `Session` and `ToolGrant`, so a host governor can bind pre-approval vetted plans and tickets to the exact invocation without canonicalizing JSON arguments.
+- `ApprovalDecision.Basis` and `ApprovalDecision.Subject`: optional decision provenance (`human`, `trust`, `allowlist`, `policy`) and the resolved summary shown or logged, recorded in `AuditLog` and counted under `Stats.ApprovalsAuto` when `trust` or `allowlist` allowed a call.
+- `worker.ToolGate.CallContent` and `drivers/fantasy` media/attachments: `ToolGate.CallContent` keeps `[]wire.Content` blocks for the driver while emitting flattened text on `wire.Tool`. `drivers/fantasy` supports `Prompt.Attachments` (`CapAttachments`, preserved in multi-turn history) and opt-in `Options.ToolImages` (off by default because Fantasy's `google` provider currently drops media tool results, while `anthropic` and `openaicompat` transmit them).
+- `ServeProxy` query, header and path hardening: strips worker-supplied `X-Goog-Api-Key`, `X-Goog-User-Project`, `Anthropic-Beta`, and credential/beta URL query parameters (`key`, `api_key`, `apikey`, `access_token`, `token`, `beta`), and enforces optional `Upstream.AllowedPaths` exact/prefix matching.
 - Package `worker`: `Serve` owns framing, turn bookkeeping, cancellation and correlation, so
   a driver is three methods (`Start`, `Prompt`, `Close`). The same driver runs in-process or
   as the main loop of a worker binary on fd 3.

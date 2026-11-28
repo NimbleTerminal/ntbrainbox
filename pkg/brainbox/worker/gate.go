@@ -40,6 +40,9 @@ type ToolOutcome struct {
 	// Text is the result for the model to read: the tool's output, or the
 	// reason it was refused or failed.
 	Text string
+	// Content holds text and image blocks when called through
+	// [ToolGate.CallContent].
+	Content []wire.Content
 	// IsError is true when the call was refused or failed.
 	IsError bool
 }
@@ -52,6 +55,18 @@ type ToolOutcome struct {
 // cancelled or the host is gone. Everything else, including a denial, a
 // failed tool and arguments that are not JSON, is an outcome for the model.
 func (g *ToolGate) Call(ctx context.Context, spec wire.ToolSpec, callID string, args json.RawMessage) (ToolOutcome, error) {
+	return g.call(ctx, spec, callID, args, false)
+}
+
+// CallContent is [ToolGate.Call] for an engine that can show image blocks in
+// tool results. On success [ToolOutcome.Content] holds the text and image
+// blocks and [ToolOutcome.Text] holds their flattened text (which is also
+// what the completed [wire.Tool] notification carries).
+func (g *ToolGate) CallContent(ctx context.Context, spec wire.ToolSpec, callID string, args json.RawMessage) (ToolOutcome, error) {
+	return g.call(ctx, spec, callID, args, true)
+}
+
+func (g *ToolGate) call(ctx context.Context, spec wire.ToolSpec, callID string, args json.RawMessage, wantContent bool) (ToolOutcome, error) {
 	if callID == "" {
 		g.mu.Lock()
 		g.next++
@@ -67,16 +82,16 @@ func (g *ToolGate) Call(ctx context.Context, spec wire.ToolSpec, callID string, 
 	}
 	h := g.Host
 	h.Emit(&wire.Tool{Turn: g.Turn, ID: callID, Name: spec.Name, Host: true, Phase: wire.ToolStarted, Args: args})
-	finish := func(text string, isErr bool) ToolOutcome {
+	finish := func(text string, content []wire.Content, isErr bool) ToolOutcome {
 		h.Emit(&wire.Tool{Turn: g.Turn, ID: callID, Name: spec.Name, Host: true, Phase: wire.ToolCompleted, Result: text, IsError: isErr})
-		return ToolOutcome{Text: text, IsError: isErr}
+		return ToolOutcome{Text: text, Content: content, IsError: isErr}
 	}
 
 	if !spec.ReadOnly {
 		dec, err := h.Approve(ctx, &wire.ApprovalRequest{Turn: g.Turn, Tool: spec.Name, Host: true,
 			ToolCall: callID, Args: args, Title: spec.Title})
 		if err != nil {
-			finish("the request for approval was withdrawn", true)
+			finish("the request for approval was withdrawn", nil, true)
 			return ToolOutcome{}, err
 		}
 		if dec.Decision == wire.DecisionDeny {
@@ -87,24 +102,38 @@ func (g *ToolGate) Call(ctx context.Context, spec wire.ToolSpec, callID string, 
 			if msg == "" {
 				msg = "The user declined this action."
 			}
-			return finish(msg, true), nil
+			return finish(msg, nil, true), nil
 		}
 		if len(dec.Args) > 0 {
 			args = dec.Args
 		}
 	}
 
-	result, err := h.CallTool(ctx, g.Turn, spec.Name, args)
+	callCtx := WithToolCall(ctx, callID)
+	if wantContent {
+		content, err := h.CallToolContent(callCtx, g.Turn, spec.Name, args)
+		if err != nil {
+			var te *ToolError
+			if errors.As(err, &te) {
+				return finish(te.Message, nil, true), nil
+			}
+			finish("the tool call was interrupted", nil, true)
+			return ToolOutcome{}, err
+		}
+		return finish(wire.ContentText(content), content, false), nil
+	}
+
+	result, err := h.CallTool(callCtx, g.Turn, spec.Name, args)
 	if err != nil {
 		var te *ToolError
 		if errors.As(err, &te) {
-			return finish(te.Message, true), nil
+			return finish(te.Message, nil, true), nil
 		}
-		finish("the tool call was interrupted", true)
+		finish("the tool call was interrupted", nil, true)
 		return ToolOutcome{}, err
 	}
 	// A string result reaches the model as that text, anything else as JSON.
-	return finish(ResultText(result), false), nil
+	return finish(ResultText(result), nil, false), nil
 }
 
 // Denied returns the ids of the calls that were refused approval, for

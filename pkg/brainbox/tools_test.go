@@ -163,3 +163,75 @@ func TestAuditLogRecordsImagesAsSizes(t *testing.T) {
 		t.Errorf("the audit log holds image data:\n%s", buf.String())
 	}
 }
+
+func TestCallInfoAndDecisionBasisPropagate(t *testing.T) {
+	var seen CallInfo
+	tools := NewHostTools()
+	must(t, tools.Register(wire.ToolSpec{Name: "chart.zoom", Title: "Zoom", Description: "d"},
+		func(ctx context.Context, _ json.RawMessage) (any, error) {
+			seen, _ = CallFrom(ctx)
+			return []Content{{Text: "zoomed view"}, {Image: &Image{MediaType: "image/png", Data: testPNG}}}, nil
+		}))
+
+	var buf bytes.Buffer
+	log := NewAuditLog(&syncWriter{w: &buf}, AuditOptions{Content: true})
+	d := &fakeDriver{prompt: func(ctx context.Context, p *wire.Prompt, host worker.Host) *wire.TurnComplete {
+		gate := &worker.ToolGate{Host: host, Turn: p.Turn}
+		spec, _ := tools.Lookup("chart.zoom")
+		out, err := gate.CallContent(ctx, spec, "call_42", json.RawMessage(`{}`))
+		if err != nil || out.IsError {
+			return &wire.TurnComplete{Status: wire.StatusError, Error: "call failed"}
+		}
+		return &wire.TurnComplete{Text: out.Text}
+	}}
+	s := start(t, d, Config{
+		Tools:    tools,
+		Observer: log,
+		Approve: func(_ context.Context, req *wire.ApprovalRequest) wire.ApprovalDecision {
+			return wire.ApprovalDecision{
+				Decision: wire.DecisionAllowOnce,
+				Basis:    wire.BasisTrust,
+				Subject:  "zoom to spike (" + req.ToolCall + ")",
+			}
+		},
+	})
+	turn := prompt(t, s, "zoom")
+	tc := nextOf[*wire.TurnComplete](t, s)
+	if tc.Status != wire.StatusSuccess {
+		t.Fatalf("turn = %+v", tc)
+	}
+	if seen.ToolCall != "call_42" || seen.Turn != turn {
+		t.Errorf("handler saw CallInfo %+v, want call_42 and turn %q", seen, turn)
+	}
+	if st := s.Stats(); st.ApprovalsAllowed != 1 || st.ApprovalsAuto != 1 {
+		t.Errorf("stats = %+v, want ApprovalsAuto=1 for BasisTrust", st)
+	}
+	_, rec := auditTypes(t, buf.Bytes())
+	if r := rec["host_tool_request"]; r["tool_call"] != "call_42" {
+		t.Errorf("host_tool_request audit = %v", r)
+	}
+	if r := rec["approval_decision"]; r["basis"] != "trust" || r["subject"] != "zoom to spike (call_42)" {
+		t.Errorf("approval_decision audit = %v", r)
+	}
+
+	// ToolGrant also attaches CallInfo and records ContentText on completed tool frames.
+	var grantCall CallInfo
+	must(t, tools.Register(wire.ToolSpec{Name: "view.snap", Description: "d", ReadOnly: true},
+		func(ctx context.Context, _ json.RawMessage) (any, error) {
+			grantCall, _ = CallFrom(ctx)
+			return []Content{{Text: "snap caption"}, {Image: &Image{MediaType: "image/png", Data: testPNG}}}, nil
+		}))
+	var grantBuf bytes.Buffer
+	grantLog := NewAuditLog(&syncWriter{w: &grantBuf}, AuditOptions{Content: true})
+	g, err := NewToolGrant(tools, []string{"view.snap"}, nil, grantLog)
+	must(t, err)
+	defer g.Close()
+	res, err := g.Call(context.Background(), "view.snap", json.RawMessage(`{}`))
+	must(t, err)
+	if len(res.Content) != 2 || grantCall.ToolCall == "" {
+		t.Errorf("grant result = %+v, CallInfo = %+v", res, grantCall)
+	}
+	if !strings.Contains(grantBuf.String(), "snap caption\\n[image omitted: image/png, 11 bytes]") {
+		t.Errorf("grant audit log missed ContentText:\n%s", grantBuf.String())
+	}
+}

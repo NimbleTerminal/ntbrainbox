@@ -163,6 +163,9 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 		}
 	case *wire.HostToolRequest:
 		m["id"], m["turn"], m["name"] = f.ID, f.Turn, f.Name
+		if f.ToolCall != "" {
+			m["tool_call"] = f.ToolCall
+		}
 		raw(m, "args", f.Args)
 	case *wire.HostToolResponse:
 		m["id"] = f.ID
@@ -194,6 +197,12 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 		}
 	case *wire.ApprovalDecision:
 		m["id"], m["decision"] = f.ID, f.Decision
+		if f.Basis != "" {
+			m["basis"] = f.Basis
+		}
+		if f.Subject != "" {
+			m["subject"] = f.Subject
+		}
 		raw(m, "changed_args", f.Args)
 		if f.Message != "" {
 			m["message"] = f.Message

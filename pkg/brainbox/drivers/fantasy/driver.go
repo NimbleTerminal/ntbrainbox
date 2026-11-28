@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	charm "charm.land/fantasy"
 
@@ -46,6 +47,11 @@ type Options struct {
 	MaxSteps int
 	// MaxOutputTokens caps each model response. Zero leaves it to the model.
 	MaxOutputTokens int64
+	// ToolImages passes image blocks returned by host tools to the model as
+	// media tool responses instead of flattening them to text placeholders.
+	// Leave false when using a Fantasy provider whose adapter ignores media
+	// tool outputs.
+	ToolImages bool
 }
 
 // Driver runs one conversation. Use a new Driver for each session.
@@ -137,7 +143,7 @@ func (d *Driver) Start(_ context.Context, init *wire.Init, host worker.Host) (*w
 		// An id for logs. It cannot be resumed, and resume is not among the
 		// capabilities.
 		Session:      hex.EncodeToString(id[:]),
-		Capabilities: []string{wire.CapThoughts, wire.CapUsage, wire.CapToolSelection},
+		Capabilities: []string{wire.CapThoughts, wire.CapUsage, wire.CapToolSelection, wire.CapAttachments},
 		// This harness has no tools of its own, so whatever access the host
 		// granted, none is enabled. The agent can do only what the host's
 		// tools let it.
@@ -147,7 +153,8 @@ func (d *Driver) Start(_ context.Context, init *wire.Init, host worker.Host) (*w
 // turnTool is a host tool bound to one turn. It implements charm.AgentTool.
 type turnTool struct {
 	*hostTool
-	gate *worker.ToolGate
+	gate       *worker.ToolGate
+	toolImages bool
 }
 
 func (t *turnTool) Info() charm.ToolInfo {
@@ -161,6 +168,16 @@ func (*turnTool) SetProviderOptions(charm.ProviderOptions) {}
 // asks for approval where needed and reports the call to the host; a refusal
 // or failure goes back to the model as the tool's result.
 func (t *turnTool) Run(ctx context.Context, call charm.ToolCall) (charm.ToolResponse, error) {
+	if t.toolImages {
+		out, err := t.gate.CallContent(ctx, t.spec, call.ID, json.RawMessage(call.Input))
+		if err != nil {
+			return charm.ToolResponse{}, err
+		}
+		if out.IsError {
+			return charm.NewTextErrorResponse(out.Text), nil
+		}
+		return contentToolResponse(out), nil
+	}
 	out, err := t.gate.Call(ctx, t.spec, call.ID, json.RawMessage(call.Input))
 	if err != nil {
 		return charm.ToolResponse{}, err
@@ -171,17 +188,54 @@ func (t *turnTool) Run(ctx context.Context, call charm.ToolCall) (charm.ToolResp
 	return charm.NewTextResponse(out.Text), nil
 }
 
+// contentToolResponse packs a tool outcome into Fantasy's single-image
+// ToolResponse. Any extra images past the first become text placeholders so
+// the model still hears about them.
+func contentToolResponse(out worker.ToolOutcome) charm.ToolResponse {
+	var first *wire.Image
+	var parts []string
+	for _, c := range out.Content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+		if c.Image != nil {
+			if first == nil {
+				first = c.Image
+			} else {
+				parts = append(parts, fmt.Sprintf("[additional image omitted: %s, %d bytes]", c.Image.MediaType, len(c.Image.Data)))
+			}
+		}
+	}
+	text := strings.Join(parts, "\n")
+	if first == nil {
+		if text == "" {
+			text = out.Text
+		}
+		return charm.NewTextResponse(text)
+	}
+	return charm.ToolResponse{
+		Type:      "image",
+		Content:   text,
+		Data:      first.Data,
+		MediaType: first.MediaType,
+	}
+}
+
 func failed(kind wire.ErrorKind, msg string) *wire.TurnComplete {
 	return &wire.TurnComplete{Status: wire.StatusError, ErrorKind: kind, Error: msg}
 }
 
 // Prompt runs one turn of Fantasy's agent loop.
 func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete {
-	if len(p.Attachments) > 0 {
-		return failed(wire.ErrUnsupported, "the fantasy driver does not support attachments yet")
-	}
 	if len(p.OutputSchema) > 0 {
 		return failed(wire.ErrUnsupported, "the fantasy driver does not support structured output yet")
+	}
+	var files []charm.FilePart
+	for _, a := range p.Attachments {
+		if a.MediaType == "" || len(a.Data) == 0 {
+			return failed(wire.ErrProtocol, "attachment requires media_type and data")
+		}
+		files = append(files, charm.FilePart{Filename: a.Name, Data: a.Data, MediaType: a.MediaType})
 	}
 
 	// The agent is built per turn with exactly the tools offered this turn.
@@ -191,7 +245,7 @@ func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete 
 		if p.Tools != nil && !slices.Contains(*p.Tools, t.spec.Name) {
 			continue
 		}
-		tools = append(tools, &turnTool{hostTool: t, gate: gate})
+		tools = append(tools, &turnTool{hostTool: t, gate: gate, toolImages: d.opts.ToolImages})
 	}
 	opts := []charm.AgentOption{charm.WithStopConditions(charm.StepCountIs(d.opts.MaxSteps))}
 	if d.system != "" {
@@ -207,6 +261,7 @@ func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete 
 
 	result, err := agent.Stream(ctx, charm.AgentStreamCall{
 		Prompt:   p.Text,
+		Files:    files,
 		Messages: slices.Clone(d.history),
 		OnStepStart: func(int) error {
 			d.host.Emit(&wire.Status{Turn: p.Turn, Phase: wire.PhaseRequesting})
@@ -238,7 +293,7 @@ func (d *Driver) Prompt(ctx context.Context, p *wire.Prompt) *wire.TurnComplete 
 
 	// Remember the turn: the user's message, then everything the agent said
 	// and every tool exchange, so the next turn continues from here.
-	d.history = append(d.history, charm.NewUserMessage(p.Text))
+	d.history = append(d.history, charm.NewUserMessage(p.Text, files...))
 	for _, step := range result.Steps {
 		d.history = append(d.history, step.Messages...)
 	}

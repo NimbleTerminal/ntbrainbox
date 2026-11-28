@@ -32,6 +32,7 @@ func main() {
 	socket := flag.String("proxy-socket", "", "the host's proxy socket (required)")
 	upstream := flag.String("upstream", "models", "name of the proxy upstream that serves the model API")
 	maxSteps := flag.Int("max-steps", 0, "model requests allowed per turn (0 for the driver's default)")
+	toolImages := flag.Bool("tool-images", false, "pass host tool images to the model as media responses")
 	flag.Parse()
 	if *model == "" || *socket == "" {
 		fmt.Fprintln(os.Stderr, "ntbrainbox-fantasy-worker: -model and -proxy-socket are required")
@@ -55,7 +56,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ntbrainbox-fantasy-worker:", err)
 		os.Exit(1)
 	}
-	if err := worker.ServeInherited(ctx, driver.New(driver.Options{Model: lm, MaxSteps: *maxSteps})); err != nil {
+	if err := worker.ServeInherited(ctx, driver.New(driver.Options{Model: lm, MaxSteps: *maxSteps, ToolImages: *toolImages})); err != nil {
 		fmt.Fprintln(os.Stderr, "ntbrainbox-fantasy-worker:", err)
 		os.Exit(1)
 	}

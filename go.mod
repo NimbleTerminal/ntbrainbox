@@ -9,7 +9,7 @@ require (
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
-	nimbleterminal.dev/ntconfine/pkg/confine v0.2.0 // indirect
+	nimbleterminal.dev/ntconfine/pkg/confine v0.3.0 // indirect
 )
 
 // The MIT module lives in this repository and is not tagged yet.

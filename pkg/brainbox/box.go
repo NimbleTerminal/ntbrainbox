@@ -394,6 +394,9 @@ func (s *Session) Decide(id string, d wire.ApprovalDecision) error {
 			s.meter.stats.ApprovalsDenied++
 		} else {
 			s.meter.stats.ApprovalsAllowed++
+			if d.Basis == wire.BasisTrust || d.Basis == wire.BasisAllowList {
+				s.meter.stats.ApprovalsAuto++
+			}
 		}
 		if d.Decision == wire.DecisionAllowSession {
 			s.allowed[req.Tool] = true
@@ -514,7 +517,8 @@ func (s *Session) local(f wire.Frame) {
 
 func (s *Session) runHostTool(req *wire.HostToolRequest) {
 	resp := &wire.HostToolResponse{ID: req.ID}
-	result, err := s.cfg.Tools.CallContent(s.ctx, req.Name, req.Args)
+	ctx := WithCall(s.ctx, CallInfo{ToolCall: req.ToolCall, Turn: req.Turn})
+	result, err := s.cfg.Tools.CallContent(ctx, req.Name, req.Args)
 	if err != nil {
 		resp.Error = err.Error()
 	} else {
@@ -536,7 +540,7 @@ func (s *Session) onApprovalRequest(req *wire.ApprovalRequest) {
 	s.mu.Unlock()
 	switch {
 	case auto:
-		_ = s.write(&wire.ApprovalDecision{ID: req.ID, Decision: wire.DecisionAllowOnce})
+		_ = s.write(&wire.ApprovalDecision{ID: req.ID, Decision: wire.DecisionAllowOnce, Basis: wire.BasisPolicy})
 	case s.cfg.Approve != nil:
 		go func() {
 			d := s.cfg.Approve(s.ctx, req)

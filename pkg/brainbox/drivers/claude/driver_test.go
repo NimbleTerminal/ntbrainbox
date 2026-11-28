@@ -674,8 +674,12 @@ func TestServeMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	var called []string
-	call := func(_ context.Context, name string, args json.RawMessage) ([]wire.Content, error) {
+	var seenToolCalls []string
+	call := func(ctx context.Context, name string, args json.RawMessage) ([]wire.Content, error) {
 		called = append(called, name+" "+string(args))
+		if id, ok := worker.ToolCallFrom(ctx); ok {
+			seenToolCalls = append(seenToolCalls, id)
+		}
 		switch name {
 		case "chart.zoom":
 			return nil, &worker.ToolError{Message: "from must be before to"}
@@ -745,11 +749,14 @@ func TestServeMCP(t *testing.T) {
 		t.Errorf("tool error = %q, %v", txt, isErr)
 	}
 	// Text and an image: an image block with base64 data and mimeType, after the text.
-	snap := ask("chart", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"snapshot","arguments":{}}}`)["result"].(map[string]any)
+	snap := ask("chart", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"snapshot","arguments":{},"_meta":{"claudecode/toolUseId":"toolu_snap1"}}}`)["result"].(map[string]any)
 	if blocks := snap["content"].([]any); len(blocks) != 2 ||
 		!reflect.DeepEqual(blocks[0], map[string]any{"type": "text", "text": "the chart"}) ||
 		!reflect.DeepEqual(blocks[1], map[string]any{"type": "image", "data": "iVBORwD/", "mimeType": "image/png"}) {
 		t.Errorf("snapshot content = %v", snap["content"])
+	}
+	if !slices.Equal(seenToolCalls, []string{"toolu_snap1"}) {
+		t.Errorf("propagated toolUseId = %q, want [\"toolu_snap1\"]", seenToolCalls)
 	}
 	if _, has := snap["isError"]; has {
 		t.Errorf("snapshot is marked as an error: %v", snap)

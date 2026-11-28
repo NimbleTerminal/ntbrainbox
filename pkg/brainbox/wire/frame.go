@@ -249,10 +249,26 @@ const (
 	DecisionDeny         Decision = "deny"
 )
 
+// DecisionBasis says who or what answered an [ApprovalRequest].
+type DecisionBasis string
+
+// Decision bases.
+const (
+	BasisHuman     DecisionBasis = "human"
+	BasisTrust     DecisionBasis = "trust"
+	BasisAllowList DecisionBasis = "allowlist"
+	BasisPolicy    DecisionBasis = "policy"
+)
+
 // ApprovalDecision answers an [ApprovalRequest].
 type ApprovalDecision struct {
 	ID       string   `json:"id"`
 	Decision Decision `json:"decision"`
+	// Basis says who or what made the decision, for auditing and totals.
+	Basis DecisionBasis `json:"basis,omitempty"`
+	// Subject is the human-readable summary of what was decided, as shown
+	// to a person or logged by policy.
+	Subject string `json:"subject,omitempty"`
 	// Args, when allowing, replaces the tool's arguments.
 	Args json.RawMessage `json:"args,omitempty"`
 	// Message, when denying, is shown to the model as the reason.
@@ -354,10 +370,13 @@ type Tool struct {
 // HostToolRequest asks the host to run a host-bridged tool. The host
 // answers with a [HostToolResponse] carrying the same ID.
 type HostToolRequest struct {
-	ID   string          `json:"id"`
-	Turn string          `json:"turn,omitempty"`
-	Name string          `json:"name"`
-	Args json.RawMessage `json:"args,omitempty"`
+	ID   string `json:"id"`
+	Turn string `json:"turn,omitempty"`
+	// ToolCall is the model's call id, matching [Tool.ID] and
+	// [ApprovalRequest.ToolCall] when the worker has one.
+	ToolCall string          `json:"tool_call,omitempty"`
+	Name     string          `json:"name"`
+	Args     json.RawMessage `json:"args,omitempty"`
 }
 
 // ApprovalRequest asks for a person's sign-off on a tool call. The turn

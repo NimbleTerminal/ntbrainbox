@@ -73,6 +73,23 @@ func (e *ToolError) Error() string { return e.Message }
 // ErrHostGone is returned by Host calls once the stream to the host is closed.
 var ErrHostGone = errors.New("worker: host connection closed")
 
+type toolCallKey struct{}
+
+// WithToolCall attaches the model's tool-call id to ctx for [Host.CallTool]
+// and [Host.CallToolContent], which copy it onto [wire.HostToolRequest.ToolCall].
+func WithToolCall(ctx context.Context, callID string) context.Context {
+	if callID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, toolCallKey{}, callID)
+}
+
+// ToolCallFrom returns the tool-call id attached by [WithToolCall].
+func ToolCallFrom(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(toolCallKey{}).(string)
+	return id, ok && id != ""
+}
+
 // outbox is an unbounded queue drained by one writer goroutine, so nothing
 // that sends a frame can block on a slow or stalled host.
 type outbox struct {
@@ -177,7 +194,8 @@ func (s *server) deliver(id string, f wire.Frame) {
 
 func (s *server) callTool(ctx context.Context, turn, name string, args json.RawMessage) (*wire.HostToolResponse, error) {
 	id, ch := s.register("h")
-	s.out.send(&wire.HostToolRequest{ID: id, Turn: turn, Name: name, Args: args})
+	callID, _ := ToolCallFrom(ctx)
+	s.out.send(&wire.HostToolRequest{ID: id, Turn: turn, ToolCall: callID, Name: name, Args: args})
 	select {
 	case f := <-ch:
 		resp := f.(*wire.HostToolResponse)

@@ -16,9 +16,10 @@ import (
 
 // scriptHost is a Host whose answers each test sets.
 type scriptHost struct {
-	decide func(*wire.ApprovalRequest) (*wire.ApprovalDecision, error)
-	call   func(name string, args json.RawMessage) (json.RawMessage, error)
-	log    []string
+	decide      func(*wire.ApprovalRequest) (*wire.ApprovalDecision, error)
+	call        func(name string, args json.RawMessage) (json.RawMessage, error)
+	callContent func(name string, args json.RawMessage) ([]wire.Content, error)
+	log         []string
 }
 
 func (h *scriptHost) Emit(f wire.Frame) {
@@ -32,12 +33,22 @@ func (h *scriptHost) Approve(_ context.Context, req *wire.ApprovalRequest) (*wir
 	return h.decide(req)
 }
 
-func (h *scriptHost) CallTool(_ context.Context, turn, name string, args json.RawMessage) (json.RawMessage, error) {
-	h.log = append(h.log, fmt.Sprintf("call %s %s %s", turn, name, string(args)))
+func (h *scriptHost) CallTool(ctx context.Context, turn, name string, args json.RawMessage) (json.RawMessage, error) {
+	callID, _ := ToolCallFrom(ctx)
+	if callID != "" {
+		h.log = append(h.log, fmt.Sprintf("call %s %s %s", turn, name, string(args)))
+	} else {
+		h.log = append(h.log, fmt.Sprintf("call(nocallid) %s %s %s", turn, name, string(args)))
+	}
 	return h.call(name, args)
 }
 
 func (h *scriptHost) CallToolContent(ctx context.Context, turn, name string, args json.RawMessage) ([]wire.Content, error) {
+	if h.callContent != nil {
+		callID, _ := ToolCallFrom(ctx)
+		h.log = append(h.log, fmt.Sprintf("call_content %s call=%s %s %s", turn, callID, name, string(args)))
+		return h.callContent(name, args)
+	}
 	res, err := h.CallTool(ctx, turn, name, args)
 	if err != nil {
 		return nil, err
@@ -192,5 +203,26 @@ func TestModelToolNames(t *testing.T) {
 		if _, err := ModelToolNames([]wire.ToolSpec{{Name: bad}}); err == nil {
 			t.Errorf("name %q was accepted", bad)
 		}
+	}
+}
+
+func TestGateCallContentPreservesImagesAndFlattensLog(t *testing.T) {
+	png := []byte{0x89, 'P', 'N', 'G'}
+	h := &scriptHost{
+		callContent: func(string, json.RawMessage) ([]wire.Content, error) {
+			return []wire.Content{{Text: "caption"}, {Image: &wire.Image{MediaType: "image/png", Data: png}}}, nil
+		},
+	}
+	g := &ToolGate{Host: h, Turn: "t9"}
+	out, err := g.CallContent(ctx, readTool, "img_1", nil)
+	if err != nil || out.IsError || len(out.Content) != 2 || out.Content[1].Image == nil {
+		t.Fatalf("CallContent = %+v, %v", out, err)
+	}
+	wantText := "caption\n[image omitted: image/png, 4 bytes]"
+	if out.Text != wantText {
+		t.Errorf("out.Text = %q, want %q", out.Text, wantText)
+	}
+	if !strings.Contains(h.log[1], "call=img_1") || !strings.Contains(h.log[2], `result="caption\n[image omitted: image/png, 4 bytes]"`) {
+		t.Errorf("host log = %v", h.log)
 	}
 }
