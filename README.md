@@ -39,6 +39,18 @@ for f := range s.Events() {
 }
 ```
 
+A host that wants only the answer can skip the event loop. `Ask` runs one turn to its
+end, cancels it if `ctx` ends first, and returns the turn's `*wire.TurnComplete`; set
+`Config.ApprovalHandler` if any tool needs approval, since `Ask` reads the events itself:
+
+```go
+tc, err := s.Ask(ctx, brainbox.Prompt{Text: "What happened at 14:32?"})
+if err != nil {
+    return err // ctx.Err(), a *brainbox.TurnError, or one wrapping brainbox.ErrClosed
+}
+fmt.Println(tc.Text)
+```
+
 A host tool can also return what the model should see. Return a `brainbox.Content` (or a
 `[]brainbox.Content`, or a bare `brainbox.Image`) instead of a JSON value, and a harness that
 can show images (Claude Code) shows it. Other drivers get the text and, for each image, a
