@@ -22,7 +22,7 @@ section for each module that changed:
 Until v1.0 the Go API and the frame protocol may change between minor versions. Breaking
 changes are listed under **Breaking**, with what a caller needs to change.
 
-## Unreleased: v0.1.0
+## v0.1.0 (2026-12-13)
 
 The first release. What has been checked and what has not is in [`README.md`](./README.md);
 the reasoning behind each part is in [`DECISIONS.md`](./DECISIONS.md).
