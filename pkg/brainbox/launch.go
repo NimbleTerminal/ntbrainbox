@@ -5,6 +5,7 @@ package brainbox
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -50,20 +51,55 @@ type WorkerDirs interface {
 // what the agent can touch is decided only by the tools it is given. Use it
 // where confinement is unavailable or deliberately not wanted.
 //
-// A driver serves one session: pass a new driver to each call.
-func Direct(d worker.Driver) Launcher { return &directLauncher{d: d} }
+// A driver serves one session, so this launcher can be launched once: a
+// second Launch returns an error. A host that starts sessions repeatedly,
+// for a restart or a new conversation, uses [DirectFunc].
+func Direct(d worker.Driver) Launcher {
+	used := false
+	var mu sync.Mutex
+	return &directLauncher{newDriver: func() worker.Driver {
+		mu.Lock()
+		defer mu.Unlock()
+		if used {
+			return nil
+		}
+		used = true
+		return d
+	}, once: true}
+}
 
-type directLauncher struct{ d worker.Driver }
+// DirectFunc is [Direct] for a launcher that is used more than once. Each
+// Launch calls newDriver for the driver of that session, so one launcher
+// can be kept and handed to every [Start]. newDriver must return a new
+// driver each time, and may be called from any goroutine.
+func DirectFunc(newDriver func() worker.Driver) Launcher {
+	return &directLauncher{newDriver: newDriver}
+}
+
+type directLauncher struct {
+	newDriver func() worker.Driver
+	once      bool // made by Direct: the one driver is spent after a launch
+}
 
 func (*directLauncher) Topology() wire.Topology { return wire.TopologyDirect }
 
 func (l *directLauncher) Launch(context.Context) (Worker, error) {
+	if l.newDriver == nil {
+		return nil, errors.New("brainbox: DirectFunc was given a nil function")
+	}
+	d := l.newDriver()
+	if d == nil {
+		if l.once {
+			return nil, errors.New("brainbox: a Direct launcher runs one session; use DirectFunc to launch again")
+		}
+		return nil, errors.New("brainbox: the DirectFunc function returned a nil driver")
+	}
 	host, wk := net.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &directWorker{Conn: host, cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(w.done)
-		w.err = worker.Serve(ctx, wk, l.d)
+		w.err = worker.Serve(ctx, wk, d)
 		_ = wk.Close()
 	}()
 	return w, nil

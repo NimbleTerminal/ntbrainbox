@@ -25,6 +25,17 @@ type AuditOptions struct {
 	// did (tools, arguments, approvals, outcomes, cost) and only the sizes
 	// of what was said.
 	Content bool
+	// RedactArgs, when set, is given each tool call's arguments before they
+	// are recorded, with the tool's name, and returns what to record in
+	// their place: a host whose tools take secrets or licensed data removes
+	// them here. Returning nil records no arguments. It is applied wherever
+	// arguments appear: tool calls, host tool requests, approval requests,
+	// and the changed arguments of an approval decision. The record's hash
+	// covers what was recorded, not what was removed.
+	//
+	// It is called on the session's goroutines, possibly several at once,
+	// and must not change args in place.
+	RedactArgs func(tool string, args json.RawMessage) json.RawMessage
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 }
@@ -44,7 +55,8 @@ type AuditOptions struct {
 // the agent cannot write.
 //
 // Tool arguments are always recorded, because they are what the agent did.
-// They can contain user data. Nothing is redacted.
+// They can contain user data. Nothing is redacted unless
+// [AuditOptions.RedactArgs] is set.
 type AuditLog struct {
 	opts AuditOptions
 
@@ -53,6 +65,9 @@ type AuditLog struct {
 	seq  int
 	prev string // hex SHA-256 of the previous line
 	err  error
+	// asked is the tool each open approval request was about, by request
+	// id, so a decision's changed arguments can be redacted by tool name.
+	asked map[string]string
 }
 
 // NewAuditLog returns an audit log writing to w. Use one log per session, or
@@ -99,6 +114,34 @@ func raw(m map[string]any, key string, v json.RawMessage) {
 	if len(v) > 0 && json.Valid(v) {
 		m[key] = v
 	}
+}
+
+// args records a tool call's arguments, after the host's redaction if any.
+func (a *AuditLog) args(m map[string]any, key, tool string, v json.RawMessage) {
+	if a.opts.RedactArgs != nil && len(v) > 0 {
+		v = a.opts.RedactArgs(tool, v)
+	}
+	raw(m, key, v)
+}
+
+// approval remembers, or with forget returns and drops, the tool an approval
+// request was about.
+func (a *AuditLog) approval(id, tool string, forget bool) string {
+	if a.opts.RedactArgs == nil {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if forget {
+		tool = a.asked[id]
+		delete(a.asked, id)
+		return tool
+	}
+	if a.asked == nil {
+		a.asked = map[string]string{}
+	}
+	a.asked[id] = tool
+	return tool
 }
 
 // describe returns what to record for a frame, or nil to skip it.
@@ -156,7 +199,7 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 	case *wire.Tool:
 		m["turn"], m["id"], m["name"], m["host"], m["phase"] = f.Turn, f.ID, f.Name, f.Host, f.Phase
 		if f.Phase == wire.ToolStarted {
-			raw(m, "args", f.Args)
+			a.args(m, "args", f.Name, f.Args)
 		} else {
 			m["is_error"] = f.IsError
 			sized(m, "result", f.Result, a.opts.Content)
@@ -166,7 +209,7 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 		if f.ToolCall != "" {
 			m["tool_call"] = f.ToolCall
 		}
-		raw(m, "args", f.Args)
+		a.args(m, "args", f.Name, f.Args)
 	case *wire.HostToolResponse:
 		m["id"] = f.ID
 		if f.Error != "" {
@@ -191,7 +234,8 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 
 	case *wire.ApprovalRequest:
 		m["id"], m["turn"], m["tool"], m["host"], m["tool_call"] = f.ID, f.Turn, f.Tool, f.Host, f.ToolCall
-		raw(m, "args", f.Args)
+		a.approval(f.ID, f.Tool, false)
+		a.args(m, "args", f.Tool, f.Args)
 		if f.Reason != "" {
 			m["reason"] = f.Reason
 		}
@@ -203,12 +247,13 @@ func (a *AuditLog) describe(f wire.Frame) map[string]any {
 		if f.Subject != "" {
 			m["subject"] = f.Subject
 		}
-		raw(m, "changed_args", f.Args)
+		a.args(m, "changed_args", a.approval(f.ID, "", true), f.Args)
 		if f.Message != "" {
 			m["message"] = f.Message
 		}
 	case *wire.ApprovalCancel:
 		m["id"] = f.ID
+		a.approval(f.ID, "", true)
 
 	case *wire.TurnComplete:
 		m["turn"], m["status"] = f.Turn, f.Status
