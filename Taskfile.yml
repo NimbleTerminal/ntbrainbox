@@ -49,14 +49,14 @@ tasks:
 
   test-workspace:
     desc: Run every module's tests together through go.work, so a change in one is tested against the others as they are here
-    env:
-      GOWORK: '{{.ROOT_DIR}}/go.work'
+    # GOWORK is set on each command, not in env: a GOWORK already in the
+    # caller's environment (CI sets it off) would win over a task-level env.
     cmds:
-      - cmd: go test -race ./...
+      - cmd: GOWORK='{{.ROOT_DIR}}/go.work' go test -race ./...
         platforms: [darwin]
-      - cmd: CGO_ENABLED=0 go test ./...
+      - cmd: GOWORK='{{.ROOT_DIR}}/go.work' CGO_ENABLED=0 go test ./...
         platforms: [linux]
-      - go test -race ./pkg/brainbox/... ./pkg/brainbox/drivers/fantasy/... ./pkg/brainbox/drivers/ds4/...
+      - GOWORK='{{.ROOT_DIR}}/go.work' go test -race ./pkg/brainbox/... ./pkg/brainbox/drivers/fantasy/... ./pkg/brainbox/drivers/ds4/...
 
   test-linux:
     desc: Run every module's tests on Linux in Docker, requiring the sandbox (the kernel is Docker's; the proxy socket needs 7.1)
