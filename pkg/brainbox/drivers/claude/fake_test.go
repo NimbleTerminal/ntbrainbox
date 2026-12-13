@@ -21,6 +21,7 @@ const (
 	envArgvOut   = "NTB_FAKE_ARGV_OUT"
 	envPIDOut    = "NTB_FAKE_PID_OUT"
 	envStubborn  = "NTB_FAKE_STUBBORN"
+	envProbesOut = "NTB_FAKE_PROBES_OUT"
 )
 
 var (

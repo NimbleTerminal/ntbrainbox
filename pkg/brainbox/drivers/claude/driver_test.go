@@ -38,6 +38,8 @@ type runOpts struct {
 	cfg     brainbox.Config
 	stop    time.Duration
 	approve brainbox.ApprovalHandler
+	// skipAuth sets Options.SkipAuthCheck.
+	skipAuth bool
 }
 
 func fakeDriver(t *testing.T, recording string, o runOpts) (*Driver, *fakeRun) {
@@ -49,7 +51,7 @@ func fakeDriver(t *testing.T, recording string, o runOpts) (*Driver, *fakeRun) {
 	if o.stop == 0 {
 		o.stop = 2 * time.Second
 	}
-	return New(Options{Binary: fakeBinary, Env: env, StartTimeout: wait, StopTimeout: o.stop}), r
+	return New(Options{Binary: fakeBinary, Env: env, StartTimeout: wait, StopTimeout: o.stop, SkipAuthCheck: o.skipAuth}), r
 }
 
 // run starts a session whose CLI is the fake replaying a recording.
@@ -794,5 +796,53 @@ func TestToolTableRejectsOverlongNames(t *testing.T) {
 				t.Errorf("%q maps to a %d-char CLI name", name, len(cli))
 			}
 		}
+	}
+}
+
+// probes starts a session and returns the offline CLI runs made for it
+// (`auth status`, `--version`), in the order they started.
+func probes(t *testing.T, recording string, o runOpts) (*fakeRun, []string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "probes")
+	o.env = append(o.env, envProbesOut+"="+path)
+	r := run(t, recording, o)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := strings.Split(strings.TrimSpace(string(b)), "\n")
+	slices.Sort(ran)
+	return r, ran
+}
+
+// By default a start asks the CLI whether the user is logged in, and for its
+// version. SkipAuthCheck leaves the first out, which is the slow one, and
+// the version is still reported.
+func TestSkipAuthCheck(t *testing.T) {
+	r, ran := probes(t, "01-text-oneshot", runOpts{})
+	if !slices.Equal(ran, []string{"--version", "auth status"}) {
+		t.Errorf("default start ran %q", ran)
+	}
+	if v := r.s.Ready().HarnessVersion; v != "9.9.9" {
+		t.Errorf("version = %q", v)
+	}
+
+	r, ran = probes(t, "01-text-oneshot", runOpts{skipAuth: true})
+	if !slices.Equal(ran, []string{"--version"}) {
+		t.Errorf("start with SkipAuthCheck ran %q", ran)
+	}
+	if v := r.s.Ready().HarnessVersion; v != "9.9.9" {
+		t.Errorf("version = %q", v)
+	}
+}
+
+// With the check skipped, a logged-out user is still told so, by the first
+// turn: the recording is of the real CLI answering a prompt while logged out.
+func TestSkipAuthCheckStillReportsLoggedOut(t *testing.T) {
+	r := run(t, "12-not-authenticated", runOpts{skipAuth: true, env: []string{envLoggedOut + "=1"}})
+	r.prompt("hi")
+	_, tc := r.turn()
+	if tc.Status != wire.StatusError || tc.ErrorKind != wire.ErrNotAuthenticated {
+		t.Errorf("turn complete = %+v, want error kind %s", tc, wire.ErrNotAuthenticated)
 	}
 }

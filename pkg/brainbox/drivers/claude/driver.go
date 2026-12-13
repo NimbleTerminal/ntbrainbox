@@ -43,6 +43,13 @@ type Options struct {
 	Binary string
 	// Env is added to the CLI's environment, as "KEY=value".
 	Env []string
+	// SkipAuthCheck starts the CLI without first asking it whether the user
+	// is logged in. That check is a run of `claude auth status` before
+	// every session, which can take a second or more; a host that restarts
+	// sessions often may prefer to skip it. A logged-out user is then
+	// reported by the first turn, which ends with the error kind
+	// not_authenticated, instead of by Start.
+	SkipAuthCheck bool
 	// StartTimeout bounds each start-up step. Zero means 45 seconds, which
 	// allows for the CLI's own 30-second wait on tool servers.
 	StartTimeout time.Duration
@@ -162,20 +169,29 @@ func (d *Driver) Start(ctx context.Context, init *wire.Init, host worker.Host) (
 		return nil, &worker.Error{Kind: wire.ErrNotInstalled, Message: "Claude Code is not installed: " + err.Error()}
 	}
 
-	// Not logged in? Say so now. The check is local and takes ~100 ms. Only
-	// the loggedIn field is read; the output also holds account details the
-	// driver has no business keeping.
-	out, _ := d.probe(ctx, path, "auth", "status")
-	var auth struct {
-		LoggedIn *bool `json:"loggedIn"`
-	}
-	if json.Unmarshal(out, &auth) == nil && auth.LoggedIn != nil && !*auth.LoggedIn {
-		return nil, &worker.Error{Kind: wire.ErrNotAuthenticated,
-			Message: "Claude Code is not logged in. Run `claude` and sign in, then try again."}
-	}
-	version := ""
-	if out, err := d.probe(ctx, path, "--version"); err == nil {
-		version, _, _ = strings.Cut(strings.TrimSpace(string(out)), " ")
+	// The version is only reported, so it is asked for while the CLI
+	// starts, not before.
+	versionCh := make(chan string, 1)
+	go func() {
+		version := ""
+		if out, err := d.probe(ctx, path, "--version"); err == nil {
+			version, _, _ = strings.Cut(strings.TrimSpace(string(out)), " ")
+		}
+		versionCh <- version
+	}()
+
+	// Not logged in? Say so now, before a session process exists. The check
+	// is local. Only the loggedIn field is read; the output also holds
+	// account details the driver has no business keeping.
+	if !d.opts.SkipAuthCheck {
+		out, _ := d.probe(ctx, path, "auth", "status")
+		var auth struct {
+			LoggedIn *bool `json:"loggedIn"`
+		}
+		if json.Unmarshal(out, &auth) == nil && auth.LoggedIn != nil && !*auth.LoggedIn {
+			return nil, &worker.Error{Kind: wire.ErrNotAuthenticated,
+				Message: "Claude Code is not logged in. Run `claude` and sign in, then try again."}
+		}
 	}
 
 	tools, err := newToolTable(init.Tools)
@@ -250,7 +266,7 @@ func (d *Driver) Start(ctx context.Context, init *wire.Init, host worker.Host) (
 
 	return &wire.Ready{
 		Harness:        HarnessName,
-		HarnessVersion: version,
+		HarnessVersion: <-versionCh,
 		Session:        sessionID,
 		Model:          init.Model,
 		Capabilities:   []string{wire.CapResume, wire.CapThoughts, wire.CapUsage, wire.CapMCPServers},

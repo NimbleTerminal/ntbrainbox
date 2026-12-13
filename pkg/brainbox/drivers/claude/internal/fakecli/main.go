@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -27,6 +28,7 @@ const (
 	envArgvOut   = "NTB_FAKE_ARGV_OUT"   // file to write the launch arguments to
 	envPIDOut    = "NTB_FAKE_PID_OUT"    // file to write the fake's pid to
 	envStubborn  = "NTB_FAKE_STUBBORN"   // ignore interrupt, stdin close and SIGTERM
+	envProbesOut = "NTB_FAKE_PROBES_OUT" // file to append each `auth status` and `--version` run to
 )
 
 func main() { fakeCLI(os.Getenv(envFake)) }
@@ -86,6 +88,12 @@ func (l line) key() string {
 
 func fakeCLI(name string) {
 	args := os.Args[1:]
+	if p := os.Getenv(envProbesOut); p != "" && len(args) > 0 && (args[0] == "auth" || args[0] == "--version") {
+		if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+			fmt.Fprintln(f, strings.Join(args, " "))
+			_ = f.Close()
+		}
+	}
 	if len(args) >= 2 && args[0] == "auth" && args[1] == "status" {
 		if os.Getenv(envLoggedOut) != "" {
 			fmt.Println(`{"loggedIn": false, "authMethod": "none", "email": "must-not-be-read@example.com"}`)
