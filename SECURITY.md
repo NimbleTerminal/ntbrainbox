@@ -68,7 +68,7 @@ issue, affected platform, and a minimal reproduction.
   tests of it have run on macOS only.
 - **A process outside the box can connect to a socket a boxed worker listens on** when the
   GPU is granted on Linux. See `ntconfine`'s `SECURITY.md`, section 6.
-- **Not run at all:** Windows, and Linux on x86-64.
+- **Not run at all:** Windows.
 - **What an approver is shown comes from the worker.** The tool name and arguments are
   what will run; the title and reason are the harness's wording and can mislead.
 

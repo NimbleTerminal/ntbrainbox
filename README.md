@@ -32,8 +32,11 @@ worker in an OS sandbox.
   have.
 - **Checked on one Linux machine**: a ds4 model on the GPU in a box (NVIDIA, aarch64). GPU
   in a box on macOS is checked with a compute pass, not with a model.
-- **Not checked**: Windows, and Linux on x86-64, beyond that they compile. The ds4 driver
-  does not build for Windows, because `ds4go` does not.
+- **Checked in CI on every push**: all four modules on Linux x86-64 and macOS arm64, with
+  the sandbox required. On the Linux runner the proxy-box tests still need a 7.1 kernel and
+  skip without one.
+- **Not checked**: Windows, beyond that it compiles. The ds4 driver does not build for
+  Windows, because `ds4go` does not.
 - **Not reviewed**: the license texts, as texts for this module, by a lawyer.
 
 `DECISIONS.md` B1 has the exact state of each part.

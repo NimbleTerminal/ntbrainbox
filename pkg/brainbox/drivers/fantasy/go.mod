@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	charm.land/fantasy v0.48.4
-	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.0.0
+	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0
 )
 
 require (
@@ -26,6 +26,3 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-// The brainbox module is developed in this repository and is not tagged yet.
-replace nimbleterminal.dev/ntbrainbox/pkg/brainbox => ../..

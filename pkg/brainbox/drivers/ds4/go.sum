@@ -20,3 +20,5 @@ github.com/mattn/go-runewidth v0.0.33 h1:BoxdQzNnvDw9D2HeR+cOAY/d+SsyN7kVARRr/D4
 github.com/mattn/go-runewidth v0.0.33/go.mod h1:3qAiGCV4Koz/yuveO58qUefmUTRm8r0IGEXZ9jeHp/8=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0 h1:k4lygFwNLzAD6irFH4ki3EkokKIrZb1BHykSvmEbw/k=
+nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0/go.mod h1:oLLmoHYxotTcIZWaoHnuYl2Lql+2v08emKBYI1S6BUI=

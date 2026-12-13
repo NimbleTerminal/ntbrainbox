@@ -4,7 +4,7 @@ go 1.26.2
 
 require (
 	github.com/NimbleMarkets/ds4go v0.13.0
-	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.0.0
+	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0
 )
 
 require (
@@ -18,6 +18,3 @@ require (
 	github.com/mattn/go-runewidth v0.0.33 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 )
-
-// The brainbox module is developed in this repository and is not tagged yet.
-replace nimbleterminal.dev/ntbrainbox/pkg/brainbox => ../..
