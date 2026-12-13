@@ -2,3 +2,7 @@ github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
 github.com/google/jsonschema-go v0.4.3 h1:/DBOLZTfDow7pe2GmaJNhltueGTtDKICi8V8p+DQPd0=
 github.com/google/jsonschema-go v0.4.3/go.mod h1:r5quNTdLOYEz95Ru18zA0ydNbBuYoo9tgaYcxEYhJVE=
+nimbleterminal.dev/ntconfine v0.4.0 h1:/qM+p00x2M9d66frvXdL/9uOx0QY1Ql6dSo/94kccuQ=
+nimbleterminal.dev/ntconfine v0.4.0/go.mod h1:A5foZRVTwmGPwKjKcpe2N5pacFLkSOL9BymiNwx0bdQ=
+nimbleterminal.dev/ntconfine/pkg/confine v0.4.0 h1:E6p2twp6glvH0cBlbSjrKLVDqpDlL1TaanFw33MykeI=
+nimbleterminal.dev/ntconfine/pkg/confine v0.4.0/go.mod h1:SZhYAR6sFLohqY8Uu57x3M6rzuzsMd2E9D5agF3XR20=
