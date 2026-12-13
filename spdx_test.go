@@ -37,7 +37,8 @@ func TestSPDXHeaders(t *testing.T) {
 			}
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), "LICENSE") {
+		// The code of conduct is the Contributor Covenant's text, not ours.
+		if strings.HasPrefix(d.Name(), "LICENSE") || d.Name() == "CODE_OF_CONDUCT.md" {
 			return nil
 		}
 		switch filepath.Ext(path) {

@@ -1,12 +1,21 @@
-# ntbrainbox
+# ntbrainbox — Agent harness sessions and sandboxing for Nimble Terminal
 
 <!--
 Copyright (c) 2026 Neomantra Corp. All rights reserved.
 SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial
 -->
 
-A Go library that runs an AI agent harness as a worker and gives the host one way to talk to
-it, whichever harness it is and wherever it runs.
+<p>
+    <a href="https://github.com/NimbleTerminal/ntbrainbox/tags"><img src="https://img.shields.io/github/tag/NimbleTerminal/ntbrainbox.svg" alt="Latest Release"></a>
+    <a href="https://pkg.go.dev/nimbleterminal.dev/ntbrainbox"><img src="https://pkg.go.dev/badge/nimbleterminal.dev/ntbrainbox.svg" alt="Go Reference"></a>
+    <a href="https://github.com/NimbleTerminal/ntbrainbox/actions/workflows/ci.yml"><img src="https://github.com/NimbleTerminal/ntbrainbox/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="./CODE_OF_CONDUCT.md"><img src="https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg" alt="Code Of Conduct"></a>
+</p>
+
+`ntbrainbox` (`nimbleterminal.dev/ntbrainbox`) is a Go library that runs an AI agent harness
+as a worker and gives the host one way to talk to it, whichever harness it is and wherever
+it runs. With [`ntconfine`](https://github.com/NimbleTerminal/ntconfine) it can run that
+worker in an OS sandbox.
 
 **Status: first release, v0.1.0. The API can still change before v1.0;
 [`CHANGELOG.md`](CHANGELOG.md) says what does.** What has been checked and what has not:
@@ -23,7 +32,8 @@ it, whichever harness it is and wherever it runs.
   have.
 - **Checked on one Linux machine**: a ds4 model on the GPU in a box (NVIDIA, aarch64). GPU
   in a box on macOS is checked with a compute pass, not with a model.
-- **Not checked**: Windows, and Linux on x86-64.
+- **Not checked**: Windows, and Linux on x86-64, beyond that they compile. The ds4 driver
+  does not build for Windows, because `ds4go` does not.
 - **Not reviewed**: the license texts, as texts for this module, by a lawyer.
 
 `DECISIONS.md` B1 has the exact state of each part.
@@ -157,18 +167,6 @@ How access is decided:
 On Linux, confinement needs the `ntconfine-stage` program beside the host program, or its
 path in `BoxOptions.StagePath`. macOS needs nothing extra.
 
-## License
-
-- The root module is dual-licensed: `AGPL-3.0-only` with the NimbleTerminal Open-Source
-  Linking Exception (see [`LICENSE`](LICENSE)), or a commercial license from Neomantra Corp.
-  (see [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)).
-- [`pkg/brainbox`](./pkg/brainbox) and the two driver modules under it are under the
-  [MIT License](./pkg/brainbox/LICENSE) and never import the root module. Running an agent
-  unconfined, writing a driver, and writing a worker need only the MIT modules.
-- Each module lists what it links in its own `THIRD_PARTY_NOTICES.md`.
-- A commercially licensed host can verify its key with `ntbrainbox.CheckCommercialLicense`.
-  Nothing refuses to run without one.
-
 ## Development
 
 ```
@@ -180,3 +178,28 @@ task notices  # regenerate each module's THIRD_PARTY_NOTICES.md after a dependen
 
 `task check` builds each module by itself, as a program that imports it would. `go.work`
 joins the four for editing and for `task test-workspace`. Releasing is in `DECISIONS.md` B2.
+
+Repository invariants and build rules are documented in [AGENTS.md](./AGENTS.md).
+
+## Open Collaboration
+
+Contributions and feedback are welcome. Please follow our
+[Code of Conduct](./CODE_OF_CONDUCT.md), and report security issues privately as
+described in [SECURITY.md](./SECURITY.md).
+
+- [Report an issue](https://github.com/NimbleTerminal/ntbrainbox/issues)
+- [Submit a pull request](https://github.com/NimbleTerminal/ntbrainbox/pulls)
+
+## License
+
+Copyright (c) 2026 [Neomantra Corp](https://www.neomantra.com). All rights reserved.
+
+`ntbrainbox` is dual-licensed (`AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Exception OR LicenseRef-Neomantra-Commercial`), with the session, protocol, worker framework and drivers in [`pkg/brainbox`](./pkg/brainbox), [`pkg/brainbox/drivers/fantasy`](./pkg/brainbox/drivers/fantasy) and [`pkg/brainbox/drivers/ds4`](./pkg/brainbox/drivers/ds4) available under the [MIT License](./pkg/brainbox/LICENSE). The MIT modules never import the root module, so running an agent unconfined, writing a driver, and writing a worker need only them.
+
+1. **Open-Source & Local CLI/Desktop Use:** Licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** with the **NimbleTerminal Open-Source Linking Exception (AGPLv3 Section 7)** in [`LICENSE`](./LICENSE), allowing MIT-licensed modules from the `NimbleTerminal`, `NimbleMarkets`, and `wethinkt` organizations (including `ntbridle`) to import and link `ntbrainbox` directly for local CLI and desktop execution while remaining MIT-licensed.
+2. **Cloud, Hosted Sandbox & Closed-Source OEM Use:** Deploying, hosting, streaming, or executing `ntbrainbox` (or tools powered by it) inside a commercial hosted service, remote terminal/multiplexer service, cloud AI agent sandbox, multi-tenant server, or closed-source commercial product requires either full **AGPLv3 Section 13** Corresponding Source disclosure of the covered work or a **Commercial OEM & Enterprise License from Neomantra Corp.** (see [`LICENSE-COMMERCIAL.md`](./LICENSE-COMMERCIAL.md) or contact `licensing@nimbleterminal.com`). A commercially licensed host can verify its key with `ntbrainbox.CheckCommercialLicense`; nothing refuses to run without one.
+
+Dependency notices are listed in each module's `THIRD_PARTY_NOTICES.md`: [root](./THIRD_PARTY_NOTICES.md), [`pkg/brainbox`](./pkg/brainbox/THIRD_PARTY_NOTICES.md), [`drivers/fantasy`](./pkg/brainbox/drivers/fantasy/THIRD_PARTY_NOTICES.md), [`drivers/ds4`](./pkg/brainbox/drivers/ds4/THIRD_PARTY_NOTICES.md).
+
+----
+Made with :heart: and :fire: by the team behind [Nimble Terminal](https://nimbleterminal.dev).

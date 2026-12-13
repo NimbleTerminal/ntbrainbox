@@ -91,7 +91,9 @@ Needs Go 1.26.2.
   the worker, with no API and no network.
 - `cmd/ntbrainbox-ds4-worker`: the driver as a worker program.
 - The engine library and a model are not part of this module. A turn with a real model is
-  an opt-in test and has been run on Linux with an NVIDIA GPU only.
+  an opt-in test. It has been run unconfined on macOS (Metal), and in a box on Linux with
+  an NVIDIA GPU only.
+- Does not build for Windows, because `ds4go` does not.
 
 ### `ntbrainbox` (AGPL-3.0-only with the Linking Exception, or commercial)
 
