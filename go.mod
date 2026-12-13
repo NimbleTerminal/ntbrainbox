@@ -8,7 +8,7 @@ require (
 )
 
 require (
-	github.com/google/jsonschema-go v0.4.3 // indirect
+	github.com/google/jsonschema-go v0.4.4 // indirect
 	nimbleterminal.dev/ntconfine/pkg/confine v0.4.0 // indirect
 )
 
