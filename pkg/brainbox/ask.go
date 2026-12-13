@@ -43,7 +43,7 @@ func (e *TurnError) Error() string {
 // Ask reads Events itself and discards everything but the end of its turn,
 // so nothing else may read Events while it runs. Approval requests are among
 // what it discards: a session whose tools need approval must set
-// Config.ApprovalHandler, or the turn waits for a decision that never comes.
+// Config.Approve, or the turn waits for a decision that never comes.
 func (s *Session) Ask(ctx context.Context, p Prompt) (*wire.TurnComplete, error) {
 	turn, err := s.Prompt(ctx, p)
 	if err != nil {

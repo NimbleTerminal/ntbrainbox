@@ -8,14 +8,39 @@ SPDX-License-Identifier: AGPL-3.0-only WITH LicenseRef-NimbleTerminal-Linking-Ex
 A Go library that runs an AI agent harness as a worker and gives the host one way to talk to
 it, whichever harness it is and wherever it runs.
 
-**Status: early and private; not for use yet.** The protocol, the session, host tools and
-three drivers work unconfined. Confinement works on macOS and is not yet verified on Linux.
-See `DECISIONS.md` B1 for the exact state.
+**Status: first release, v0.1.0. The API can still change before v1.0;
+[`CHANGELOG.md`](CHANGELOG.md) says what does.** What has been checked and what has not:
 
-| Module | License | What it provides |
-|---|---|---|
-| [`nimbleterminal.dev/ntbrainbox`](.) | Dual (`AGPL-3.0-only` with Linking Exception, or Commercial) | Confinement on `ntconfine`: `Confined`, a launcher that boxes a worker, and `ServeProxy`, the host-owned proxy that is a boxed worker's only way out |
-| [`nimbleterminal.dev/ntbrainbox/pkg/brainbox`](./pkg/brainbox) | [MIT](./pkg/brainbox/LICENSE) | The frame protocol, `Session`, host tools, the worker framework, drivers, and an unconfined launcher |
+- **Checked on macOS and Linux**: the protocol, the session, host tools and the three
+  drivers, unconfined, by tests under the race detector. The Claude Code driver is also
+  checked against the real CLI on macOS by an opt-in test (`task live`).
+- **Checked on macOS and Linux**: a box with no network. A boxed worker reads and writes
+  its workspace and scratch directory and nothing outside them, and cannot open a
+  connection. Linux here is aarch64 on a 7.0 kernel in Docker (`task test-linux`).
+- **Checked on macOS only**: a box whose one way out is the host's proxy, including the
+  Fantasy worker run end to end in it. On Linux this needs a 7.1 or newer kernel, and
+  these tests have not been run on one. `ntconfine`'s own tests of the rule they depend on
+  have.
+- **Checked on one Linux machine**: a ds4 model on the GPU in a box (NVIDIA, aarch64). GPU
+  in a box on macOS is checked with a compute pass, not with a model.
+- **Not checked**: Windows, and Linux on x86-64.
+- **Not reviewed**: the license texts, as texts for this module, by a lawyer.
+
+`DECISIONS.md` B1 has the exact state of each part.
+
+| Module | Go | License | What it provides |
+|---|---|---|---|
+| [`nimbleterminal.dev/ntbrainbox`](.) | 1.26 | Dual (`AGPL-3.0-only` with Linking Exception, or Commercial) | Confinement on `ntconfine`: `Confined`, a launcher that boxes a worker, and `ServeProxy`, the host-owned proxy that is a boxed worker's only way out |
+| [`nimbleterminal.dev/ntbrainbox/pkg/brainbox`](./pkg/brainbox) | 1.26 | [MIT](./pkg/brainbox/LICENSE) | The frame protocol, `Session`, host tools, the worker framework, the Claude Code driver, and an unconfined launcher |
+| [`.../pkg/brainbox/drivers/fantasy`](./pkg/brainbox/drivers/fantasy) | 1.27.4 | [MIT](./pkg/brainbox/drivers/fantasy/LICENSE) | Driver for an agent on Charm's Fantasy library, and its worker program |
+| [`.../pkg/brainbox/drivers/ds4`](./pkg/brainbox/drivers/ds4) | 1.26.2 | [MIT](./pkg/brainbox/drivers/ds4/LICENSE) | Driver for the ds4 local inference engine, and its worker program |
+
+Each module is versioned and tagged on its own, and a program takes only the ones it imports:
+
+```
+go get nimbleterminal.dev/ntbrainbox/pkg/brainbox@latest   # sessions, tools, the Claude Code driver
+go get nimbleterminal.dev/ntbrainbox@latest                # confinement
+```
 
 ```go
 tools := brainbox.NewHostTools()
@@ -41,7 +66,7 @@ for f := range s.Events() {
 
 A host that wants only the answer can skip the event loop. `Ask` runs one turn to its
 end, cancels it if `ctx` ends first, and returns the turn's `*wire.TurnComplete`; set
-`Config.ApprovalHandler` if any tool needs approval, since `Ask` reads the events itself:
+`Config.Approve` if any tool needs approval, since `Ask` reads the events itself:
 
 ```go
 tc, err := s.Ask(ctx, brainbox.Prompt{Text: "What happened at 14:32?"})
@@ -49,6 +74,14 @@ if err != nil {
     return err // ctx.Err(), a *brainbox.TurnError, or one wrapping brainbox.ErrClosed
 }
 fmt.Println(tc.Text)
+```
+
+`Direct` holds one driver, and a driver serves one session. A host that starts a session
+more than once, for a restart or a new conversation, keeps one launcher made with
+`DirectFunc` and passes it to every `Start`:
+
+```go
+launcher := brainbox.DirectFunc(func() worker.Driver { return claude.New(claude.Options{}) })
 ```
 
 A host tool can also return what the model should see. Return a `brainbox.Content` (or a
@@ -80,7 +113,11 @@ Cost control and auditing, for any driver:
 
 - `Config.Budget` caps cost, turns, tool calls per turn and turn time. The host enforces it.
 - `Session.Stats()` reports turns, tokens, cost, tool calls and approvals so far.
-- `NewAuditLog` records what the agent did as tamper-evident JSON lines.
+- `NewAuditLog` records what the agent did as tamper-evident JSON lines. Tool arguments
+  are recorded as given unless `AuditOptions.RedactArgs` removes what must not be kept.
+
+The snippets above are compiled and run as examples in
+[`pkg/brainbox/example_test.go`](./pkg/brainbox/example_test.go).
 
 Running a worker in a box (root module):
 
@@ -115,22 +152,29 @@ How access is decided:
 - `Direct` runs with no sandbox: the harness has the user's own rights, so the tools it is
   given are the whole of the protection. `Confined` adds the OS sandbox.
 
-Building the root module needs `ntconfine` checked out beside this repository on its
-`agent-gpu` branch (`DECISIONS.md` B2). The MIT module does not.
+On Linux, confinement needs the `ntconfine-stage` program beside the host program, or its
+path in `BoxOptions.StagePath`. macOS needs nothing extra.
 
 ## License
 
 - The root module is dual-licensed: `AGPL-3.0-only` with the NimbleTerminal Open-Source
   Linking Exception (see [`LICENSE`](LICENSE)), or a commercial license from Neomantra Corp.
   (see [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md)).
-- [`pkg/brainbox`](./pkg/brainbox) is under the [MIT License](./pkg/brainbox/LICENSE) and never
-  imports the root module. Running an agent unconfined, writing a driver, and writing a
-  worker need only the MIT module.
+- [`pkg/brainbox`](./pkg/brainbox) and the two driver modules under it are under the
+  [MIT License](./pkg/brainbox/LICENSE) and never import the root module. Running an agent
+  unconfined, writing a driver, and writing a worker need only the MIT modules.
+- Each module lists what it links in its own `THIRD_PARTY_NOTICES.md`.
+- A commercially licensed host can verify its key with `ntbrainbox.CheckCommercialLicense`.
+  Nothing refuses to run without one.
 
 ## Development
 
 ```
-task check    # format, vet, tests with the race detector
+task check    # format, tidy, notices, vet, tests with the race detector
 task fuzz     # run the parser fuzzers briefly
 task live     # run the driver against the real CLI (uses your login, costs a little)
+task notices  # regenerate each module's THIRD_PARTY_NOTICES.md after a dependency change
 ```
+
+`task check` builds each module by itself, as a program that imports it would. `go.work`
+joins the four for editing and for `task test-workspace`. Releasing is in `DECISIONS.md` B2.

@@ -37,10 +37,38 @@ tasks:
   test:
     desc: Run all tests in every module with the race detector
     cmds:
-      - go test -race ./...
+      # On Linux the root module's test binary is also the sandbox stage, and
+      # ntconfine refuses a stage linked with cgo, which the race detector needs.
+      - cmd: go test -race ./...
+        platforms: [darwin]
+      - cmd: CGO_ENABLED=0 go test ./...
+        platforms: [linux]
       - go -C pkg/brainbox test -race ./...
       - go -C pkg/brainbox/drivers/fantasy test -race ./...
       - go -C pkg/brainbox/drivers/ds4 test -race ./...
+
+  test-workspace:
+    desc: Run every module's tests together through go.work, so a change in one is tested against the others as they are here
+    env:
+      GOWORK: '{{.ROOT_DIR}}/go.work'
+    cmds:
+      - cmd: go test -race ./...
+        platforms: [darwin]
+      - cmd: CGO_ENABLED=0 go test ./...
+        platforms: [linux]
+      - go test -race ./pkg/brainbox/... ./pkg/brainbox/drivers/fantasy/... ./pkg/brainbox/drivers/ds4/...
+
+  test-linux:
+    desc: Run every module's tests on Linux in Docker, requiring the sandbox (the kernel is Docker's; the proxy socket needs 7.1)
+    cmds:
+      - >-
+        docker run --rm --security-opt seccomp=unconfined -v "{{.ROOT_DIR}}":/src:ro
+        -e GOWORK=off -e GOTOOLCHAIN=auto -e GOFLAGS=-buildvcs=false -e NT_REQUIRE_SANDBOX=1 golang:1.27
+        sh -c 'cp -r /src /work && cd /work && uname -srm
+        && CGO_ENABLED=0 go test -count=1 ./...
+        && go -C pkg/brainbox test -race -count=1 ./...
+        && go -C pkg/brainbox/drivers/fantasy test -race -count=1 ./...
+        && go -C pkg/brainbox/drivers/ds4 test -race -count=1 ./...'
 
   fuzz:
     desc: Run each fuzzer for FUZZTIME
@@ -79,3 +107,72 @@ tasks:
       - task: notices-check
       - task: vet
       - task: test
+      - task: test-workspace
+
+  # Releasing. Four modules, tagged in two stages (DECISIONS.md B2):
+  #   1. task release-ready, then tag and push pkg/brainbox/vX.Y.Z
+  #   2. task release-pin VERSION=vX.Y.Z, task check, commit, then tag and push
+  #      pkg/brainbox/drivers/fantasy/vX.Y.Z, pkg/brainbox/drivers/ds4/vX.Y.Z and vX.Y.Z
+  #   3. task release-verify VERSION=vX.Y.Z
+  # No task tags or pushes.
+  release-ready:
+    desc: Fail unless the tree is clean, checked, and free of replace directives other than the three on pkg/brainbox
+    cmds:
+      - test -z "$(git status --porcelain)"
+      - |
+        bad=$(cat go.mod pkg/brainbox/go.mod pkg/brainbox/drivers/fantasy/go.mod pkg/brainbox/drivers/ds4/go.mod | grep '^replace' | grep -v '^replace nimbleterminal.dev/ntbrainbox/pkg/brainbox => ' || true)
+        if [ -n "$bad" ]; then echo "replace directives that cannot be released:"; echo "$bad"; exit 1; fi
+      - task: check
+
+  release-pin:
+    desc: After pkg/brainbox/VERSION is tagged and pushed, make the other three modules require it and drop their replace directives
+    requires:
+      vars: [VERSION]
+    cmds:
+      - go list -m nimbleterminal.dev/ntbrainbox/pkg/brainbox@{{.VERSION}}
+      - for: ['.', 'pkg/brainbox/drivers/fantasy', 'pkg/brainbox/drivers/ds4']
+        cmd: >-
+          go -C {{.ITEM}} mod edit
+          -dropreplace nimbleterminal.dev/ntbrainbox/pkg/brainbox
+          -require nimbleterminal.dev/ntbrainbox/pkg/brainbox@{{.VERSION}}
+          && go -C {{.ITEM}} mod tidy
+      - "! grep -n '^replace' go.mod pkg/brainbox/go.mod pkg/brainbox/drivers/fantasy/go.mod pkg/brainbox/drivers/ds4/go.mod"
+
+  release-verify:
+    desc: After all four tags are pushed, build a new module that requires each one at VERSION, as a consumer would
+    requires:
+      vars: [VERSION]
+    cmds:
+      - |
+        set -e
+        dir=$(mktemp -d)
+        trap 'rm -rf "$dir"' EXIT
+        cd "$dir"
+        cat > main.go <<'EOF'
+        package main
+
+        import (
+        	"fmt"
+
+        	"nimbleterminal.dev/ntbrainbox"
+        	"nimbleterminal.dev/ntbrainbox/pkg/brainbox"
+        	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/claude"
+        	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/ds4"
+        	"nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/fantasy"
+        )
+
+        func main() {
+        	_ = brainbox.Direct(claude.New(claude.Options{}))
+        	_ = ntbrainbox.Confined(ntbrainbox.BoxOptions{})
+        	fmt.Println(ds4.HarnessName, fantasy.HarnessName)
+        }
+        EOF
+        go mod init example.com/ntbrainbox-consumer
+        go get nimbleterminal.dev/ntbrainbox@{{.VERSION}} \
+          nimbleterminal.dev/ntbrainbox/pkg/brainbox@{{.VERSION}} \
+          nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/fantasy@{{.VERSION}} \
+          nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/ds4@{{.VERSION}}
+        go mod tidy
+        go vet ./...
+        go build -o /dev/null .
+        go list -m all | grep nimbleterminal.dev

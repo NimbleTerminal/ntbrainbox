@@ -34,27 +34,31 @@ Unless a row says "root module", paths are relative to the MIT sub-module `pkg/b
 | Totals, budgets, audit log | **Done**: `meter.go`, `audit.go` (B11) |
 | Unconfined launcher | **Done**: `Direct` |
 | `ntconfine` policy builder | **Done, basic**: root module `policy.go` (`BoxOptions`): workspace, read-only workspace, scratch home, extra read and exec paths, proxy socket, limits. No toolchain presets yet |
-| Confined launcher (worker process on fd 3) | **Done**: root module `Confined`. Verified on macOS against the real sandbox; not run on Linux |
+| Confined launcher (worker process on fd 3) | **Done**: root module `Confined`. Verified against the real sandbox on macOS, and on Linux (7.0 kernel, aarch64, in Docker: `task test-linux`) for a box with no network. A box with a proxy socket is verified on macOS only: on Linux it needs a 7.1 kernel and has not been run on one (B9) |
 | Host proxy with credential injection (`NetworkHostProxy`) | **Done**: root module `ServeProxy` |
 | A boxed agent | **Done**: `drivers/fantasy/cmd/ntbrainbox-fantasy-worker`, run end to end in the macOS sandbox against a fake model API behind the proxy |
 | `cmd/ntbrainbox-runner` (split-box tool runner) | **Not started**; root module |
 | Loopback-TCP relay for harnesses that need `HTTPS_PROXY` | **Not started** (B9) |
-| `ntconfine` proxy socket | **Done on `ntconfine`'s `agent-egress` branch**, unmerged; verified on Linux 7.1 and 7.3.4 kernels (B9) |
-| GPU in a box | **Done on macOS and on Linux with the NVIDIA driver**: `BoxOptions.GPU`, on `ntconfine`'s `agent-workloads` branch (B14). Run with a real model on Linux only |
+| `ntconfine` proxy socket | **Done**, released in `ntconfine` v0.4.0; verified there on Linux 7.1 and 7.3.4 kernels (B9) |
+| GPU in a box | **Done on macOS and on Linux with the NVIDIA driver**: `BoxOptions.GPU`, on `ntconfine` v0.4.0's `Policy.GPU` (B14). Run with a real model on Linux only |
 | `ntconfine` pty allowance | **Not started** |
 | `drivers/antigravity` | **Not started** |
 
-Everything marked done is exercised by tests under `-race`. The Claude Code driver is also
+Everything marked done is exercised by tests under `-race` (the root module's run without
+it on Linux, where the test binary is also the sandbox stage and `ntconfine` refuses a
+stage linked with cgo). The Claude Code driver is also
 checked against the real CLI by an opt-in test (`task live`).
 
-## B2. Two modules, two licenses
+## B2. Four modules, two licenses
 
 **Decision** (Evan, 2026-11-15): mirror `ntconfine` and `ntmediabox`.
 
 | Module | License | Holds |
 |---|---|---|
-| `nimbleterminal.dev/ntbrainbox` (repository root) | `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception, or a Neomantra commercial license | Confinement: the `ntconfine` policy builder, the confined launcher, the sandboxed tool runner. **Nothing is built here yet.** |
-| `nimbleterminal.dev/ntbrainbox/pkg/brainbox` | MIT | The protocol (`wire`), the session, host tools, the worker framework, the drivers, and the unconfined `Direct` launcher |
+| `nimbleterminal.dev/ntbrainbox` (repository root) | `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception, or a Neomantra commercial license | Confinement: the `ntconfine` policy builder (`BoxOptions`), the confined launcher (`Confined`) and the host proxy (`ServeProxy`). The sandboxed tool runner is not started |
+| `nimbleterminal.dev/ntbrainbox/pkg/brainbox` | MIT | The protocol (`wire`), the session, host tools, the worker framework, the Claude Code driver, and the unconfined `Direct` and `DirectFunc` launchers |
+| `nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/fantasy` | MIT | The Fantasy driver and its worker program. Its own module because of what Fantasy depends on; needs Go 1.27.4 |
+| `nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/ds4` | MIT | The ds4 driver and its worker program (B13). Its own module because of ds4go; needs Go 1.26.2 |
 
 - **Where the line is, and why.** Confinement is the licensed part. Everything needed to run
   an agent without it is MIT. That follows from two things Evan said: an unconfined mode
@@ -81,17 +85,35 @@ checked against the real CLI by an opt-in test (`task live`).
 - `LICENSE` and `LICENSE-COMMERCIAL.md` are `ntmediabox`'s texts with the module name changed
   and the lists of example MIT modules replaced by `ntbridle`. `pkg/brainbox/LICENSE` is the
   neighbors' MIT text. **None has had legal review as a text for this module.**
-- `go.work` joins the two modules. Tasks run with `GOWORK=off` and visit each module.
-- **Release order**, when the time comes, as in `ntmediabox`: tag `pkg/brainbox/vX.Y.Z` first,
-  then point the root `go.mod` at it, then tag the root.
-- **The root module now imports `ntconfine`**, which is under the same dual license. Its
-  `go.mod` replaces `ntconfine` and `ntconfine/pkg/confine` with the sibling checkout,
-  because `Policy.ProxySocket` and `Policy.GPU` are only on `ntconfine`'s `agent-gpu` branch
-  (which includes `agent-egress`). **To build the root module, `ntconfine` must be checked
-  out beside this repository on that branch.** The MIT module builds without it.
-- **Not done**: the `CheckCommercialLicense` honor-gate. `ntconfine` has it; `Confined` does
-  not call it yet.
-- The repository stays private and untagged until Evan decides.
+- Each module carries a `THIRD_PARTY_NOTICES.md` generated from what it links
+  (`task notices`); `task check` fails when one is out of date.
+- **`go.work` is committed and joins the four modules**, as in `ntconfine` and `ntmediabox`.
+  It is for editing and for `task test-workspace`, which tests the modules against each
+  other as they are in the tree. Every other task runs with `GOWORK=off` and visits each
+  module, so each is built as a program importing it would build it. `go.work`'s `go` line
+  is the highest of the four modules' (1.27.4, from the Fantasy driver); each module's own
+  `go` line is the lowest its dependencies allow, so they differ on purpose.
+- **Release order.** The other three modules require `pkg/brainbox`, so it is tagged first
+  and they are tagged from a later commit. All four take the same version number. Evan
+  tags and pushes; no task does.
+  1. `task release-ready`. Tag that commit `pkg/brainbox/vX.Y.Z` and push the tag.
+  2. `task release-pin VERSION=vX.Y.Z`: the root module and the two drivers require
+     `pkg/brainbox vX.Y.Z` and lose their `replace` directives. `task check`, then commit.
+  3. Tag that commit `pkg/brainbox/drivers/fantasy/vX.Y.Z`, `pkg/brainbox/drivers/ds4/vX.Y.Z`
+     and `vX.Y.Z`, and push them.
+  4. `task release-verify VERSION=vX.Y.Z` builds a new module that requires all four.
+  - Until the first release the three modules reach `pkg/brainbox` through a `replace`,
+    which only works inside this repository. After it, they require the last tagged
+    `pkg/brainbox`: a change that spans modules is developed through `go.work`, and
+    released by tagging `pkg/brainbox` and pinning again.
+- **The root module imports `ntconfine`**, which is under the same dual license, at v0.4.0:
+  the first release with `Policy.ProxySocket`, `GPU`, `AllowSignals` and `AllowMetadata`.
+  The MIT modules build without it.
+- **The commercial license key**: the root module re-exports `ntconfine`'s
+  `CheckCommercialLicense` and its relatives, as `ntmediabox` does, with `LicenseModule`
+  as this module's name in a key's scope. `Confined` does not call it and nothing refuses
+  to run without a key: running under the AGPL needs none, and neither neighbor gates on it.
+- The repository is untagged until Evan tags it.
 
 ## B3. NDJSON, not Protobuf
 
@@ -237,7 +259,7 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
 **Request** (Evan, 2026-11-15): work out how to allow the GPU securely.
 
 - **`BoxOptions.GPU`** grants a boxed worker the GPU, off by default. It maps to
-  `ntconfine`'s `Policy.GPU`, on its `agent-gpu` branch.
+  `ntconfine`'s `Policy.GPU`, released in v0.4.0.
 - **What it takes on Apple silicon**, found by experiment (run a Metal compute pass in the
   sandbox, add allowances until it works, remove every one that can be removed):
   1. Opening one IOKit user client, the GPU device.
@@ -299,6 +321,11 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
 - Uses the user's own installed `claude` and its existing login. It never reads, stores or
   forwards credentials. The login check reads one boolean from `claude auth status` and
   discards the rest, which includes the account's email.
+- **The login check runs before every start and no session process is launched for a
+  logged-out user.** It is a run of the CLI, which hosts measured at a second or more.
+  `Options.SkipAuthCheck` drops it for a host that restarts sessions often; the first turn
+  then reports a logged-out user with the error kind `not_authenticated`. The version is
+  asked for while the CLI starts, since it is only reported.
 - **Default access is nothing**: `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`,
   `--disable-slash-commands`. The agent has only host-bridged tools, and the user's own MCP
   servers, hooks, plugins and skills are not loaded. `Options["builtin_tools"]` opts in to
@@ -331,7 +358,7 @@ only gain optional properties; anything else is a new `ProtocolVersion`.
 
 **Decision** (Evan, 2026-11-15): `ntconfine` should permit network access, highly controlled.
 
-What was built in `ntconfine`, on its branch `agent-egress` (not merged, not released):
+What was built in `ntconfine` (released in v0.4.0):
 
 - **`Policy.ProxySocket`**: one Unix stream socket, owned and served by the host, is the
   worker's only way out. Everything else about the network stays denied. An allowlist and
@@ -407,8 +434,12 @@ What was then built here, in the root module:
   scratch, cannot read or write outside them, cannot open TCP, reaches only the named
   upstream, and the upstream sees the host's key. The last test runs the real Fantasy worker
   binary and a tool call with approval through the box.
-- **Not run on Linux.** The same tests are written to run there (the test binary doubles as
-  the `ntconfine` stage) and need a 7.1+ kernel.
+- **On Linux** (2026-12-13, 7.0.14 kernel, aarch64, in Docker with `NT_REQUIRE_SANDBOX=1`:
+  `task test-linux`): `TestOfflineBox` and `TestBoxLetsToolsWorkWhereItCan` pass, so a box
+  with no network is verified there. `TestConfinedWorkerIsBoxed` and
+  `TestConfinedFantasyAgentEndToEnd` need the proxy socket, so a 7.1+ kernel, and are
+  skipped: **the proxy box has not been run on Linux.** The test binary doubles as the
+  `ntconfine` stage, so on Linux these tests are built without cgo and so without `-race`.
 - **On Linux a deployment must ship `ntconfine-stage`** beside the host program, or set
   `BoxOptions.StagePath`. macOS needs nothing extra.
 
@@ -459,14 +490,19 @@ every launcher.
   - **By default it records what was done, not what was said**: sizes of prompts, replies
     and tool results, not their text. `AuditOptions.Content` adds the text. The system
     prompt and streaming deltas are never recorded.
-  - Tool arguments are always recorded and are not redacted. They can hold user data.
+  - Tool arguments are always recorded, and can hold user data. `AuditOptions.RedactArgs`
+    is the host's hook to replace or drop them, by tool name, before the record is
+    written and hashed. It covers arguments wherever they appear: tool calls, host tool
+    requests, approval requests and a decision's changed arguments.
   - Each record carries a sequence number and the hash of the record before it.
     `VerifyAuditLog` detects an edited, removed or reordered record. It cannot detect a
     cut-off tail or a changed last record by itself; comparing against a separately stored
     `AuditLog.Head` does.
   - A log that cannot be written does not stop the session. Check `AuditLog.Err`.
 - **Not done**: exporting metrics to a metrics system (the `Stats` struct is the whole
-  interface), per-tool or per-day budgets, redaction rules, and log rotation.
+  interface), per-tool or per-day budgets, redaction of anything but tool arguments (a
+  host that sets `AuditOptions.Content` records prompts, replies and results as they are),
+  and log rotation.
 
 ## B12. Access grants
 
@@ -479,7 +515,7 @@ that mean the same for every harness. The default is nothing.
 - **`MCPServers`**: external MCP servers, by command or URL. A worker that cannot provide one
   refuses to start, because the host asked for a tool the agent would then silently lack.
   Their tools are never pre-approved.
-- **`Prompt.Tools`** narrows the host tools offered for one turn. "None" and "all" are
+- **`Prompt.OnlyTools`** (`Tools` in the wire frame) narrows the host tools offered for one turn. "None" and "all" are
   distinct on the wire (an empty list against an absent one). A session whose worker lacks
   `tool_selection` returns `ErrUnsupported` rather than run the turn with every tool.
 - **Why this is context control as well as access control**: every tool description is sent
@@ -498,7 +534,7 @@ that mean the same for every harness. The default is nothing.
 
 ## B10. Layout differences from the spec
 
-- The spec's single package is two modules (B2). `box.go`, `tools.go` and `hooks.go` are in
+- The spec's single package is four modules (B2). `box.go`, `tools.go` and `hooks.go` are in
   `pkg/brainbox`; `policy.go` and `cmd/ntbrainbox-runner` will be in the root.
 - `protocol.go` is package `pkg/brainbox/wire`, so a Go worker can import the frames without
   the host session.
