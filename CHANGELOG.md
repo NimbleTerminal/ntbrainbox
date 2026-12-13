@@ -41,7 +41,10 @@ Needs Go 1.26. One dependency, `github.com/google/jsonschema-go`.
 - **Host tools.** `HostTools`, `Register` and `RegisterFunc`, which infers the argument
   schema from a Go type. A tool can return JSON, or text and images (`Content`, `Image`)
   for a harness that can show them. A tool that is not read-only needs approval on every
-  call. `ToolGrant` gives a revocable set of tools to a caller outside the session.
+  call, and the session enforces that itself: it runs such a call only against an approval
+  it gave for that tool and those arguments, once, within the turn that asked. A worker
+  that skips asking is refused and counted in `Stats.HostToolsRefused`. `ToolGrant` gives
+  a revocable set of tools to a caller outside the session.
 - **Approvals and observers.** `Config.Approve` answers approval requests, or they arrive
   on `Events`. "Allow for this session" is remembered by the host. `Config.Observer` sees
   every frame in both directions.
@@ -65,11 +68,6 @@ Needs Go 1.26. One dependency, `github.com/google/jsonschema-go`.
 
 Known and not closed:
 
-- **The approval for a host tool is asked for by the worker.** `worker.ToolGate` and the
-  Claude Code driver ask before a call that is not read-only; the session runs any host
-  tool request it receives. A worker is the host's own program, and in a box it can still
-  be subverted by what it reads. A host tool that must never run unapproved should check
-  for itself until the session enforces this.
 - **Direct sessions have no sandbox.** With `write_files` or `run_commands` granted, the
   agent has the user's own rights, limited only by approvals.
 - **Tokens and cost are what the worker reported.**

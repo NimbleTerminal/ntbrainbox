@@ -93,7 +93,8 @@ var toolNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$`)
 // underscores, optionally in two parts joined by a dot ("chart.zoom"), at
 // most [MaxToolNameLen] bytes. A description is required: it is all the
 // model knows about the tool. A tool is treated as changing something, and
-// so needing approval on every call, unless spec.ReadOnly is set.
+// so needing approval on every call, unless spec.ReadOnly is set. A session
+// enforces that: see [Session.Decide].
 func (t *HostTools) Register(spec wire.ToolSpec, h ToolHandler) error {
 	if len(spec.Name) > MaxToolNameLen || !toolNameRE.MatchString(spec.Name) {
 		return fmt.Errorf("brainbox: %q is not a valid tool name", spec.Name)

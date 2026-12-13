@@ -204,6 +204,13 @@ func TestHostToolsRunInTheHost(t *testing.T) {
 	results := make([]string, len(calls))
 	d := &fakeDriver{prompt: func(ctx context.Context, p *wire.Prompt, host worker.Host) *wire.TurnComplete {
 		for i, c := range calls {
+			// chart.zoom changes something, so the worker asks first.
+			if c.name == "chart.zoom" {
+				if _, err := host.Approve(ctx, &wire.ApprovalRequest{Turn: p.Turn, Tool: c.name, Host: true, Args: json.RawMessage(c.args)}); err != nil {
+					results[i] = "FAIL " + err.Error()
+					continue
+				}
+			}
 			res, err := host.CallTool(ctx, p.Turn, c.name, json.RawMessage(c.args))
 			var te *worker.ToolError
 			switch {
@@ -217,7 +224,7 @@ func TestHostToolsRunInTheHost(t *testing.T) {
 		}
 		return &wire.TurnComplete{}
 	}}
-	s := start(t, d, Config{Tools: chartTools(t, &zoomed)})
+	s := start(t, d, Config{Tools: chartTools(t, &zoomed), Approve: allowAll(wire.BasisHuman)})
 
 	// The worker is told about the tools, and which are read-only.
 	if len(d.init.Tools) != 2 || d.init.Tools[0].Name != "chart.visible_range" || !d.init.Tools[0].ReadOnly ||

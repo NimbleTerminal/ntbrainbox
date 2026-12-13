@@ -143,7 +143,9 @@ named upstream through the proxy, and nothing else. The API key stays in the hos
 
 How access is decided:
 
-- A host tool marked read-only runs without asking. Every other host tool call needs approval.
+- A host tool marked read-only runs without asking. Every other host tool call needs
+  approval, and the session checks that for itself: a worker that asks for the tool without
+  an approval for that call, with those arguments, is refused.
 - The agent gets none of its harness's own tools unless the host grants a category
   (`read_files`, `write_files`, `run_commands`, `fetch`, `web_search`, `subagents`). The
   categories mean the same for every driver.

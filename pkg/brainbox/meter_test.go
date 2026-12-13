@@ -38,9 +38,9 @@ func TestStatsAddUp(t *testing.T) {
 			host.Emit(&wire.Tool{Turn: p.Turn, ID: "c1", Name: "chart.visible_range", Host: true, Phase: wire.ToolCompleted})
 			for i, id := range []string{"c2", "c3"} {
 				host.Emit(&wire.Tool{Turn: p.Turn, ID: id, Name: "chart.zoom", Host: true, Phase: wire.ToolStarted})
-				dec, _ := host.Approve(ctx, &wire.ApprovalRequest{Turn: p.Turn, Tool: "chart.zoom", Host: true})
-				_ = dec
-				_, _ = host.CallTool(ctx, p.Turn, "chart.zoom", json.RawMessage(fmt.Sprintf(`{"from":"a%d","to":"b"}`, i)))
+				args := json.RawMessage(fmt.Sprintf(`{"from":"a%d","to":"b"}`, i))
+				_, _ = host.Approve(ctx, &wire.ApprovalRequest{Turn: p.Turn, Tool: "chart.zoom", Host: true, Args: args})
+				_, _ = host.CallTool(ctx, p.Turn, "chart.zoom", args)
 				host.Emit(&wire.Tool{Turn: p.Turn, ID: id, Name: "chart.zoom", Host: true, Phase: wire.ToolCompleted})
 			}
 			return &wire.TurnComplete{CostUSD: 0.25, Usage: &wire.Usage{InputTokens: 100, OutputTokens: 20}}

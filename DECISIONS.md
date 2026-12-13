@@ -139,6 +139,21 @@ checked against the real CLI by an opt-in test (`task live`).
 - `Topology` has a third value, `direct`, for the unconfined mode.
 - `ToolSpec.ReadOnly`: read-only host tools run without approval; every other host tool
   needs approval per call. The spec left the approval policy unspecified.
+- **The session enforces that approval; the worker only asks for it.** A worker in a box
+  is the host's own program but can be subverted by what the agent reads, so its gate
+  (`worker.ToolGate`, or the harness's own permission prompt) is not the control. The
+  session records each allow it gives for a host tool (`hostgate.go`) and runs a call to a
+  tool that is not read-only only against one of them:
+  - The tool must match, and the arguments must be the same JSON value as was approved
+    (key order and spacing do not matter). What runs is the approved text, not the
+    request's.
+  - An approval covers one call and lapses when its turn ends. "Allow for this session"
+    still answers later requests without asking anyone, but the worker must still send each
+    request.
+  - Read-only is what the host's registry says, not what the worker says.
+  - A refused call fails for the model with a message, and is counted in
+    `Stats.HostToolsRefused`. A well-behaved worker never causes one.
+  - `ToolGrant` already worked this way: it asks and runs in the host.
 - `tool` frames are sent for host-bridged tools too (with `host: true`), so a UI renders all
   tool activity from one frame type. The spec's `ToolLifecycleEvent` covered only in-sandbox
   tools.

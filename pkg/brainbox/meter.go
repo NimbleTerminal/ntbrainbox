@@ -43,6 +43,10 @@ type Stats struct {
 	ToolCallsByName map[string]int
 	// HostToolCalls counts host-bridged tools the host actually ran.
 	HostToolCalls int
+	// HostToolsRefused counts requests for a host tool that the session
+	// turned away because no approval covered them. A worker that behaves
+	// never causes one, so anything above zero deserves a look.
+	HostToolsRefused int
 
 	ApprovalsRequested int
 	// ApprovalsAuto counts requests answered from an earlier allow for the

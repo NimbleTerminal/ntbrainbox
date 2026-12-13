@@ -140,6 +140,7 @@ type Session struct {
 	nextTurn  int
 	approvals map[string]*wire.ApprovalRequest // awaiting a decision
 	allowed   map[string]bool                  // tools allowed for the session
+	grants    []hostGrant                      // host tool approvals not yet used
 	closing   bool
 
 	closeOnce sync.Once
@@ -377,6 +378,12 @@ var ErrNoSuchApproval = errors.New("brainbox: no approval request with that id i
 // allow for the session is remembered here, in the host process: later
 // requests for the same tool in this session are allowed without being
 // delivered. Nothing is written to the harness's own settings.
+//
+// For a host tool, an allow is also what lets the call run. The session runs
+// a tool that is not read-only only against an allow it gave for that tool
+// and those arguments (d.Args when set, otherwise the request's), once, in
+// the turn that asked. A worker that requests the tool without one is
+// refused, and [Stats.HostToolsRefused] counts it.
 func (s *Session) Decide(id string, d wire.ApprovalDecision) error {
 	if err := s.alive(); err != nil {
 		return err
@@ -400,6 +407,9 @@ func (s *Session) Decide(id string, d wire.ApprovalDecision) error {
 		}
 		if d.Decision == wire.DecisionAllowSession {
 			s.allowed[req.Tool] = true
+		}
+		if d.Decision != wire.DecisionDeny {
+			s.grantLocked(req, d.Args)
 		}
 	}
 	s.mu.Unlock()
@@ -449,10 +459,18 @@ func (s *Session) readLoop() {
 		s.observe(FromWorker, f)
 		switch f := f.(type) {
 		case *wire.HostToolRequest:
+			// Decided here, in order with the approvals and the end of the
+			// turn, not on the goroutine that runs the tool.
+			args, ok := s.admitHostTool(f)
+			if !ok {
+				_ = s.write(&wire.HostToolResponse{ID: f.ID,
+					Error: fmt.Sprintf("tool %q was not approved for this call", f.Name)})
+				break
+			}
 			s.mu.Lock()
 			s.meter.stats.HostToolCalls++
 			s.mu.Unlock()
-			go s.runHostTool(f)
+			go s.runHostTool(f, args)
 		case *wire.Tool:
 			s.onTool(f)
 		case *wire.TurnComplete:
@@ -499,6 +517,8 @@ func (s *Session) onTool(f *wire.Tool) {
 func (s *Session) onTurnComplete(tc *wire.TurnComplete) {
 	s.mu.Lock()
 	tripped, costReached := s.meter.turnDone(tc, time.Now())
+	// An approval is for a call in the turn that asked for it.
+	s.grants = nil
 	s.mu.Unlock()
 	if tripped != "" {
 		s.local(&BudgetExceeded{Turn: tc.Turn, Limit: tripped, Cancelled: true})
@@ -515,10 +535,10 @@ func (s *Session) local(f wire.Frame) {
 	s.deliver(f)
 }
 
-func (s *Session) runHostTool(req *wire.HostToolRequest) {
+func (s *Session) runHostTool(req *wire.HostToolRequest, args json.RawMessage) {
 	resp := &wire.HostToolResponse{ID: req.ID}
 	ctx := WithCall(s.ctx, CallInfo{ToolCall: req.ToolCall, Turn: req.Turn})
-	result, err := s.cfg.Tools.CallContent(ctx, req.Name, req.Args)
+	result, err := s.cfg.Tools.CallContent(ctx, req.Name, args)
 	if err != nil {
 		resp.Error = err.Error()
 	} else {
@@ -534,6 +554,7 @@ func (s *Session) onApprovalRequest(req *wire.ApprovalRequest) {
 	if auto {
 		s.meter.stats.ApprovalsAuto++
 		s.meter.stats.ApprovalsAllowed++
+		s.grantLocked(req, nil)
 	} else {
 		s.approvals[req.ID] = req
 	}

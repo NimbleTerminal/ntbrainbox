@@ -44,7 +44,10 @@ type Host interface {
 	// Tool or Error. It never blocks.
 	Emit(f wire.Frame)
 	// CallTool runs a host-bridged tool and waits for its result. A tool
-	// that failed returns a [*ToolError].
+	// that failed returns a [*ToolError]. The host refuses a tool that is
+	// not read-only unless Approve allowed this call first, with these
+	// arguments or the ones the decision replaced them with; [ToolGate]
+	// does both in the right order.
 	CallTool(ctx context.Context, turn, name string, args json.RawMessage) (json.RawMessage, error)
 	// CallToolContent is CallTool for a driver whose harness can show
 	// images to the model. It returns the result as content blocks: a
