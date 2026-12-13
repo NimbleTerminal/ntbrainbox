@@ -50,6 +50,22 @@ tasks:
       - go -C pkg/brainbox test ./drivers/claude/proto -run '^$' -fuzz '^FuzzParse$' -fuzztime {{.FUZZTIME}}
       - go -C pkg/brainbox test ./drivers/claude/proto -run '^$' -fuzz '^FuzzDecoderSplits$' -fuzztime {{.FUZZTIME}}
 
+  notices:
+    desc: Regenerate each module's THIRD_PARTY_NOTICES.md from what it links
+    cmds:
+      - go run ./internal/tools/notices -dir . -license dual > THIRD_PARTY_NOTICES.md
+      - go run ./internal/tools/notices -dir pkg/brainbox -license mit > pkg/brainbox/THIRD_PARTY_NOTICES.md
+      - go run ./internal/tools/notices -dir pkg/brainbox/drivers/fantasy -license mit > pkg/brainbox/drivers/fantasy/THIRD_PARTY_NOTICES.md
+      - go run ./internal/tools/notices -dir pkg/brainbox/drivers/ds4 -license mit > pkg/brainbox/drivers/ds4/THIRD_PARTY_NOTICES.md
+
+  notices-check:
+    desc: Fail if any THIRD_PARTY_NOTICES.md is out of date
+    cmds:
+      - go run ./internal/tools/notices -dir . -license dual | cmp - THIRD_PARTY_NOTICES.md
+      - go run ./internal/tools/notices -dir pkg/brainbox -license mit | cmp - pkg/brainbox/THIRD_PARTY_NOTICES.md
+      - go run ./internal/tools/notices -dir pkg/brainbox/drivers/fantasy -license mit | cmp - pkg/brainbox/drivers/fantasy/THIRD_PARTY_NOTICES.md
+      - go run ./internal/tools/notices -dir pkg/brainbox/drivers/ds4 -license mit | cmp - pkg/brainbox/drivers/ds4/THIRD_PARTY_NOTICES.md
+
   live:
     desc: Run the Claude Code driver against the real CLI (uses your login)
     cmds:
@@ -60,5 +76,6 @@ tasks:
     cmds:
       - task: fmt-check
       - task: go-tidy-check
+      - task: notices-check
       - task: vet
       - task: test
