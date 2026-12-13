@@ -1,5 +1,5 @@
-github.com/NimbleMarkets/ds4go v0.12.0 h1:nl/Eu0kU0NfjX8rJueIeVwPJscTzSmXyDO2D5++55ek=
-github.com/NimbleMarkets/ds4go v0.12.0/go.mod h1:ZdgmrwA71vkk4kd5fNwaVO3g6kx/fhNRQZVFecoJBHA=
+github.com/NimbleMarkets/ds4go v0.13.0 h1:ivMNsrc5GC7UuNc3cOagY0K+vaJ8BrTYKKiNbZIHyyY=
+github.com/NimbleMarkets/ds4go v0.13.0/go.mod h1:ZdgmrwA71vkk4kd5fNwaVO3g6kx/fhNRQZVFecoJBHA=
 github.com/charmbracelet/x/ansi v0.12.0 h1:jnU2i7TOTBWrXQdkkQ8JUEDUkQDIR+ED2zRlh+XqcC0=
 github.com/charmbracelet/x/ansi v0.12.0/go.mod h1:DG/hpOnaI2QJ/KMMqLL2h0KVhluuJLazf8973P+Vy5w=
 github.com/charmbracelet/x/term v0.2.2 h1:xVRT/S2ZcKdhhOuSP4t5cLi5o+JxklsoEObBSgfgZRk=

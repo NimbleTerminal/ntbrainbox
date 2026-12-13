@@ -89,7 +89,7 @@ Needs Go 1.27.4, because Fantasy does.
 
 Needs Go 1.26.2.
 
-- A driver for the ds4 local inference engine through `ds4go` (v0.12.0): the model runs in
+- A driver for the ds4 local inference engine through `ds4go` (v0.13.0): the model runs in
   the worker, with no API and no network.
 - `cmd/ntbrainbox-ds4-worker`: the driver as a worker program.
 - The engine library and a model are not part of this module. A turn with a real model is

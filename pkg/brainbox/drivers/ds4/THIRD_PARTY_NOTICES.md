@@ -44,7 +44,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## github.com/NimbleMarkets/ds4go v0.12.0
+## github.com/NimbleMarkets/ds4go v0.13.0
 
 ```
 MIT License
