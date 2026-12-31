@@ -24,6 +24,8 @@ changes are listed under **Breaking**, with what a caller needs to change.
 
 ## Unreleased
 
+All four modules need Go 1.27. The Fantasy driver still needs 1.27.4.
+
 ### `ntbrainbox`
 
 - **Needs `ntconfine` v0.5.0**, up from v0.4.0. What a boxed worker may do is unchanged.

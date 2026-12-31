@@ -1,6 +1,6 @@
 module nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/ds4
 
-go 1.26.2
+go 1.27.0
 
 require (
 	github.com/NimbleMarkets/ds4go v0.13.0

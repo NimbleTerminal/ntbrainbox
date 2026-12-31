@@ -43,10 +43,10 @@ worker in an OS sandbox.
 
 | Module | Go | License | What it provides |
 |---|---|---|---|
-| [`nimbleterminal.dev/ntbrainbox`](.) | 1.26 | Dual (`AGPL-3.0-only` with Linking Exception, or Commercial) | Confinement on `ntconfine`: `Confined`, a launcher that boxes a worker, and `ServeProxy`, the host-owned proxy that is a boxed worker's only way out |
-| [`nimbleterminal.dev/ntbrainbox/pkg/brainbox`](./pkg/brainbox) | 1.26 | [MIT](./pkg/brainbox/LICENSE) | The frame protocol, `Session`, host tools, the worker framework, the Claude Code driver, and an unconfined launcher |
+| [`nimbleterminal.dev/ntbrainbox`](.) | 1.27 | Dual (`AGPL-3.0-only` with Linking Exception, or Commercial) | Confinement on `ntconfine`: `Confined`, a launcher that boxes a worker, and `ServeProxy`, the host-owned proxy that is a boxed worker's only way out |
+| [`nimbleterminal.dev/ntbrainbox/pkg/brainbox`](./pkg/brainbox) | 1.27 | [MIT](./pkg/brainbox/LICENSE) | The frame protocol, `Session`, host tools, the worker framework, the Claude Code driver, and an unconfined launcher |
 | [`.../pkg/brainbox/drivers/fantasy`](./pkg/brainbox/drivers/fantasy) | 1.27.4 | [MIT](./pkg/brainbox/drivers/fantasy/LICENSE) | Driver for an agent on Charm's Fantasy library, and its worker program |
-| [`.../pkg/brainbox/drivers/ds4`](./pkg/brainbox/drivers/ds4) | 1.26.2 | [MIT](./pkg/brainbox/drivers/ds4/LICENSE) | Driver for the ds4 local inference engine, and its worker program |
+| [`.../pkg/brainbox/drivers/ds4`](./pkg/brainbox/drivers/ds4) | 1.27 | [MIT](./pkg/brainbox/drivers/ds4/LICENSE) | Driver for the ds4 local inference engine, and its worker program |
 
 Each module is versioned and tagged on its own, and a program takes only the ones it imports:
 

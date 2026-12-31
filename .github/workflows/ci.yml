@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # The Fantasy driver module and go.work need 1.27.4; the others build with 1.26.
+          # The Fantasy driver module and go.work need 1.27.4; the others need 1.27.0.
           go-version: "1.27.x"
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - name: Format, tidy, notices, vet and test (every module, sandbox required)

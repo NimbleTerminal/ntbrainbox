@@ -1,6 +1,6 @@
 module nimbleterminal.dev/ntbrainbox
 
-go 1.26.0
+go 1.27.0
 
 require (
 	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0

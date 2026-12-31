@@ -58,7 +58,7 @@ checked against the real CLI by an opt-in test (`task live`).
 | `nimbleterminal.dev/ntbrainbox` (repository root) | `AGPL-3.0-only` with the NimbleTerminal Open-Source Linking Exception, or a Neomantra commercial license | Confinement: the `ntconfine` policy builder (`BoxOptions`), the confined launcher (`Confined`) and the host proxy (`ServeProxy`). The sandboxed tool runner is not started |
 | `nimbleterminal.dev/ntbrainbox/pkg/brainbox` | MIT | The protocol (`wire`), the session, host tools, the worker framework, the Claude Code driver, and the unconfined `Direct` and `DirectFunc` launchers |
 | `nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/fantasy` | MIT | The Fantasy driver and its worker program. Its own module because of what Fantasy depends on; needs Go 1.27.4 |
-| `nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/ds4` | MIT | The ds4 driver and its worker program (B13). Its own module because of ds4go; needs Go 1.26.2 |
+| `nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/ds4` | MIT | The ds4 driver and its worker program (B13). Its own module because of ds4go |
 
 - **Where the line is, and why.** Confinement is the licensed part. Everything needed to run
   an agent without it is MIT. That follows from two things Evan said: an unconfined mode
@@ -91,8 +91,8 @@ checked against the real CLI by an opt-in test (`task live`).
   It is for editing and for `task test-workspace`, which tests the modules against each
   other as they are in the tree. Every other task runs with `GOWORK=off` and visits each
   module, so each is built as a program importing it would build it. `go.work`'s `go` line
-  is the highest of the four modules' (1.27.4, from the Fantasy driver); each module's own
-  `go` line is the lowest its dependencies allow, so they differ on purpose.
+  is the highest of the four modules' (1.27.4, from the Fantasy driver). The other three say 1.27.0, the oldest Go that the
+  NimbleTerminal projects support.
 - **Release order.** The other three modules require `pkg/brainbox`, so it is tagged first
   and they are tagged from a later commit. All four take the same version number. Evan
   tags and pushes; no task does.
