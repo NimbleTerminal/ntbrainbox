@@ -1,5 +1,5 @@
-charm.land/fantasy v0.48.4 h1:JSidHQQLAsBU2kVIM8/Iy9Il1Q+OETAr3c6vAMsZ738=
-charm.land/fantasy v0.48.4/go.mod h1:4obDfhlSAFq7XVZEOttoHBn3ZHEAWYMzpleBy6YrdGo=
+charm.land/fantasy v0.48.6 h1:V0J8e3rVQQWkhdeHAqmFJnJvH7Vp5qg4i3Unc3e9R/Q=
+charm.land/fantasy v0.48.6/go.mod h1:ePwbfIlDe+mLKRUd9+QWGmxRzn3t9epMIO+TsgcDBHs=
 github.com/charmbracelet/openai-go v0.0.0-20260921175203-216db9e71b83 h1:7k30XdmBd71VAErGCjTTiOAE9F1KUthN9jdCeqQtvZ4=
 github.com/charmbracelet/openai-go v0.0.0-20260921175203-216db9e71b83/go.mod h1:8xPfrTomjYl827L3QQay36djXcEkXc80bpH+790o8/A=
 github.com/charmbracelet/x/exp/slice v0.1.0 h1:m46dwuDf3M5SFYMRhxYkLC6z9WnENGVKbcbJlp13/og=

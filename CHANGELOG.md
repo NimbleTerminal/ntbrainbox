@@ -30,6 +30,10 @@ All four modules need Go 1.27. The Fantasy driver still needs 1.27.4.
 
 - **Needs `ntconfine` v0.5.0**, up from v0.4.0. What a boxed worker may do is unchanged.
 
+### `pkg/brainbox/drivers/fantasy`
+
+- **Fantasy v0.48.6**, up from v0.48.4.
+
 ## v0.1.0 (2026-12-13)
 
 The first release. What has been checked and what has not is in [`README.md`](./README.md);

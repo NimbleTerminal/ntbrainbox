@@ -3,7 +3,7 @@ module nimbleterminal.dev/ntbrainbox/pkg/brainbox/drivers/fantasy
 go 1.27.4
 
 require (
-	charm.land/fantasy v0.48.4
+	charm.land/fantasy v0.48.6
 	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0
 )
 
