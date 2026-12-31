@@ -22,6 +22,12 @@ section for each module that changed:
 Until v1.0 the Go API and the frame protocol may change between minor versions. Breaking
 changes are listed under **Breaking**, with what a caller needs to change.
 
+## Unreleased
+
+### `ntbrainbox`
+
+- **Needs `ntconfine` v0.5.0**, up from v0.4.0. What a boxed worker may do is unchanged.
+
 ## v0.1.0 (2026-12-13)
 
 The first release. What has been checked and what has not is in [`README.md`](./README.md);
