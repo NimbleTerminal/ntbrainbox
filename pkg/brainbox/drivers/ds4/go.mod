@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/NimbleMarkets/ds4go v0.13.0
-	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0
+	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.2.0
 )
 
 require (

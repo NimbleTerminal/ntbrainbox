@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	charm.land/fantasy v0.48.6
-	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0
+	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.2.0
 )
 
 require (

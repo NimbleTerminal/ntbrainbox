@@ -3,7 +3,7 @@ module nimbleterminal.dev/ntbrainbox
 go 1.27.0
 
 require (
-	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.1.0
+	nimbleterminal.dev/ntbrainbox/pkg/brainbox v0.2.0
 	nimbleterminal.dev/ntconfine v0.5.0
 )
 
