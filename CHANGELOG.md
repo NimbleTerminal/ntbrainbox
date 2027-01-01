@@ -22,7 +22,7 @@ section for each module that changed:
 Until v1.0 the Go API and the frame protocol may change between minor versions. Breaking
 changes are listed under **Breaking**, with what a caller needs to change.
 
-## Unreleased
+## v0.2.0 (2027-01-01)
 
 All four modules need Go 1.27. The Fantasy driver still needs 1.27.4.
 

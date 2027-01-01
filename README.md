@@ -17,7 +17,7 @@ as a worker and gives the host one way to talk to it, whichever harness it is an
 it runs. With [`ntconfine`](https://github.com/NimbleTerminal/ntconfine) it can run that
 worker in an OS sandbox.
 
-**Status: first release, v0.1.0. The API can still change before v1.0;
+**Status: v0.2.0. The API can still change before v1.0;
 [`CHANGELOG.md`](CHANGELOG.md) says what does.** What has been checked and what has not:
 
 - **Checked on macOS and Linux**: the protocol, the session, host tools and the three
