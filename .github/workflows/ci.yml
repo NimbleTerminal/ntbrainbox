@@ -6,21 +6,31 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner for the macOS job (nomac, macos-latest, ...). Empty: the MACOS_RUNNER variable, else macos-latest'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
+
+# A newer push to a pull request replaces its older run.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   GOWORK: "off"
   NT_REQUIRE_SANDBOX: "1"
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: test (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -44,5 +54,26 @@ jobs:
               go -C pkg/brainbox/drivers/ds4 build ./...
             fi
           done
+      - name: Smoke fuzz
+        run: FUZZTIME=1000x task fuzz
+
+  # Runs after Linux, because Macs are scarce and can be billed by the minute.
+  # The repository variable MACOS_RUNNER names the runner; with none set it is
+  # GitHub's own. Never use it in a job with a secret or a token that can write.
+  # The cross-build gives the same result on every system, so only Linux does it.
+  macos:
+    name: test (macOS)
+    needs: linux
+    runs-on: ${{ inputs.runner || vars.MACOS_RUNNER || 'macos-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # The Fantasy driver module and go.work need 1.27.4; the others need 1.27.0.
+          go-version: "1.27.x"
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+      - name: Format, tidy, notices, vet and test (every module, sandbox required)
+        run: task check
       - name: Smoke fuzz
         run: FUZZTIME=1000x task fuzz
